@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>TITAN 3D Studio</title>
+<link rel="stylesheet" href="css/studio.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">◆ TITAN STUDIO</div>
+    <div class="spacer"></div>
+    <button id="btn-export" class="btn">Export</button>
+    <button id="btn-import" class="btn">Import</button>
+  </header>
+
+  <div id="primitive-bar">
+    <button data-prim="box" class="prim-btn">Box</button>
+    <button data-prim="sphere" class="prim-btn">Sphere</button>
+    <button data-prim="cylinder" class="prim-btn">Cylinder</button>
+    <button data-prim="cone" class="prim-btn">Cone</button>
+    <button data-prim="plane" class="prim-btn">Plane</button>
+    <button data-prim="torus" class="prim-btn">Torus</button>
+    <button data-prim="capsule" class="prim-btn">Capsule</button>
+  </div>
+
+  <div id="transform-bar">
+    <button data-mode="translate" class="seg-btn active">Move</button>
+    <button data-mode="rotate" class="seg-btn">Rotate</button>
+    <button data-mode="scale" class="seg-btn">Scale</button>
+    <div class="spacer"></div>
+    <button id="btn-rig" class="btn-accent">Rig</button>
+    <button id="btn-delete" class="btn-danger">Delete</button>
+  </div>
+
+  <main id="viewport-wrap">
+    <div id="viewport"></div>
+    <div id="hint">Tippen: Auswählen · Ziehen: Kamera · 2 Finger: Zoom</div>
+  </main>
+
+  <nav id="tabs">
+    <button data-tab="objects" class="tab active">Objekte</button>
+    <button data-tab="inspector" class="tab">Inspektor</button>
+    <button data-tab="animation" class="tab">Animation</button>
+  </nav>
+
+  <section id="panels">
+    <div data-panel="objects" class="panel active">
+      <ul id="object-list"><li class="muted">Noch keine Objekte. Tippe oben ein Primitiv an.</li></ul>
+    </div>
+    <div data-panel="inspector" class="panel">
+      <div id="inspector-body"><p class="muted">Kein Objekt ausgewählt</p></div>
+    </div>
+    <div data-panel="animation" class="panel">
+      <div class="anim-bar">
+        <button id="anim-key" class="btn">● Keyframe</button>
+        <button id="anim-play" class="btn">▶ Play</button>
+        <button id="anim-stop" class="btn">■ Stop</button>
+        <button id="anim-clear" class="btn">Leeren</button>
+      </div>
+      <div id="anim-info" class="muted">0 Keyframes · 0.0s</div>
+    </div>
+  </section>
+</div>
+
+<div id="welcome" class="welcome-overlay hidden">
+  <div class="welcome-box">
+    <h2>Willkommen im TITAN 3D Studio</h2>
+    <ol>
+      <li>Primitiv oben antippen → Objekt erscheint in der Szene</li>
+      <li>Objekt im Viewport antippen → Auswahl</li>
+      <li>Move / Rotate / Scale → Objekt transformieren</li>
+      <li>Rig → erzeugt automatisch eine Knochen-Kette am Mesh</li>
+      <li>Bone (grüne Kugel) antippen → mit Rotate verformen</li>
+      <li>Im Animation-Tab: Keyframe setzen → Pose merken</li>
+      <li>Play → Animation läuft. Export → .glb / .gltf speichern</li>
+    </ol>
+    <button id="welcome-close" class="btn-primary">Verstanden</button>
+  </div>
+</div>
+
+<input type="file" id="file-input" accept=".glb,.gltf" hidden>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
