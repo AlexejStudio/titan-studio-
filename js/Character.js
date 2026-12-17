@@ -70,19 +70,7 @@ export function createMaterialPreset(preset, colorOverride = null) {
 }
 
 export function buildHumanoid(paramsInput = {}, namePrefix = '') {
-  const p = {
-    ...DEFAULT_CHARACTER_PARAMS,
-    ...paramsInput,
-  };
-
-  // Werte begrenzen, damit 0, NaN oder extreme Eingaben keine
-  // ungültige Geometrie erzeugen.
-  p.height = THREE.MathUtils.clamp(Number(p.height) || 1.8, 1.2, 2.4);
-  p.shoulderWidth = THREE.MathUtils.clamp(Number(p.shoulderWidth) || 1, 0.7, 1.5);
-  p.armLength = THREE.MathUtils.clamp(Number(p.armLength) || 1, 0.7, 1.5);
-  p.legLength = THREE.MathUtils.clamp(Number(p.legLength) || 1, 0.7, 1.5);
-  p.headSize = THREE.MathUtils.clamp(Number(p.headSize) || 1, 0.7, 1.5);
-  p.thickness = THREE.MathUtils.clamp(Number(p.thickness) || 1, 0.7, 1.5);
+  const p = { ...DEFAULT_CHARACTER_PARAMS, ...paramsInput };
 
   const s = p.height / 1.8;
   const sw = p.shoulderWidth;
@@ -168,26 +156,16 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
   ];
 
   const geos = [];
-
-  const addGeo = (
-    geo,
-    pos,
-    rot = { x: 0, y: 0, z: 0 },
-    scale = { x: 1, y: 1, z: 1 }
-  ) => {
-    const matrix = new THREE.Matrix4();
-    const quaternion = new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(rot.x, rot.y, rot.z)
-    );
-    matrix.compose(
-      pos,
-      quaternion,
-      new THREE.Vector3(scale.x, scale.y, scale.z)
-    );
-    geo.applyMatrix4(matrix);
+  const addGeo = (geo, pos, rot = { x: 0, y: 0, z: 0 }, scale = { x: 1, y: 1, z: 1 }) => {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rot.x, rot.y, rot.z));
+    const sc = new THREE.Vector3(scale.x, scale.y, scale.z);
+    m.compose(pos, q, sc);
+    geo.applyMatrix4(m);
     geos.push(geo);
   };
 
+  // Becken
   addGeo(
     new THREE.SphereGeometry(1, 20, 14),
     new THREE.Vector3(0, hipY, 0),
@@ -195,6 +173,7 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
     { x: 0.15 * s * sw * th, y: 0.11 * s, z: 0.105 * s * th }
   );
 
+  // Bauch / Wirbelsäule
   addGeo(
     new THREE.CapsuleGeometry(0.105 * s * th, 0.14 * s, 6, 16),
     new THREE.Vector3(0, (hipY + chestY) / 2, 0),
@@ -202,6 +181,7 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
     { x: sw * 0.92, y: 1, z: 1 }
   );
 
+  // Brust
   addGeo(
     new THREE.SphereGeometry(1, 22, 16),
     new THREE.Vector3(0, chestY + 0.015 * s, 0),
@@ -209,6 +189,7 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
     { x: 0.185 * s * sw * th, y: 0.145 * s, z: 0.12 * s * th }
   );
 
+  // Schultern
   for (const sign of [1, -1]) {
     addGeo(
       new THREE.SphereGeometry(0.068 * s * th, 16, 12),
@@ -216,11 +197,13 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
     );
   }
 
+  // Hals
   addGeo(
     new THREE.CylinderGeometry(0.042 * s * th, 0.052 * s * th, 0.12 * s, 16),
     new THREE.Vector3(0, neckY + 0.02 * s, 0)
   );
 
+  // Kopf
   addGeo(
     new THREE.SphereGeometry(0.11 * s * headS, 24, 18),
     new THREE.Vector3(0, headY + 0.105 * s * headS, 0),
@@ -228,6 +211,7 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
     { x: 0.92, y: 1.12, z: 1.0 }
   );
 
+  // Arme + Hände
   for (const sign of [1, -1]) {
     const rotZ = sign > 0 ? -Math.PI / 2 : Math.PI / 2;
 
@@ -239,26 +223,19 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
 
     addGeo(
       new THREE.CapsuleGeometry(0.038 * s * th, lowerArmLen * 0.82, 8, 16),
-      new THREE.Vector3(
-        sign * (shoulderX + upperArmLen + lowerArmLen / 2),
-        shoulderY,
-        0
-      ),
+      new THREE.Vector3(sign * (shoulderX + upperArmLen + lowerArmLen / 2), shoulderY, 0),
       { x: 0, y: 0, z: rotZ }
     );
 
     addGeo(
       new THREE.SphereGeometry(0.052 * s * th, 16, 12),
-      new THREE.Vector3(
-        sign * (shoulderX + upperArmLen + lowerArmLen + 0.02 * s),
-        shoulderY,
-        0
-      ),
+      new THREE.Vector3(sign * (shoulderX + upperArmLen + lowerArmLen + 0.02 * s), shoulderY, 0),
       { x: 0, y: 0, z: 0 },
       { x: 1.15, y: 0.85, z: 0.8 }
     );
   }
 
+  // Beine + Füße
   for (const sign of [1, -1]) {
     addGeo(
       new THREE.CapsuleGeometry(0.062 * s * th, upperLegLen * 0.82, 8, 16),
@@ -267,11 +244,7 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
 
     addGeo(
       new THREE.CapsuleGeometry(0.048 * s * th, lowerLegLen * 0.82, 8, 16),
-      new THREE.Vector3(
-        sign * hipWidth,
-        hipY - upperLegLen - lowerLegLen / 2,
-        0
-      )
+      new THREE.Vector3(sign * hipWidth, hipY - upperLegLen - lowerLegLen / 2, 0)
     );
 
     addGeo(
@@ -283,127 +256,90 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
   let merged;
   try {
     merged = mergeGeometries(geos, false);
-  } catch (error) {
-    throw new Error(
-      'Charakter-Geometrie konnte nicht zusammengeführt werden: ' +
-      error.message
-    );
+  } catch (e) {
+    // Fallback: einzeln nicht möglich -> Fehler weiterwerfen
+    throw new Error('Charakter-Geometrie konnte nicht zusammengeführt werden: ' + e.message);
   }
+  if (!merged) throw new Error('Charakter-Geometrie konnte nicht zusammengeführt werden.');
+  for (const g of geos) g.dispose();
 
-  if (!merged) {
-    throw new Error('Charakter-Geometrie konnte nicht zusammengeführt werden.');
-  }
-
-  for (const geometry of geos) geometry.dispose();
-
-  const segments = order.map(([name]) => {
-    const start = W[name].clone();
-    const end = Tails[name].clone();
-    const direction = end.clone().sub(start);
-    return {
-      start,
-      direction,
-      directionLengthSquared: Math.max(direction.lengthSq(), 1e-8),
-    };
+  // --- Automatische Knochengewichte (Distanz zu Knochensegmenten) ---
+  const segments = order.map(([name], index) => {
+    const a = W[name].clone();
+    const b = Tails[name].clone();
+    const ab = b.clone().sub(a);
+    return { index, a, ab, abLenSq: Math.max(ab.lengthSq(), 1e-8) };
   });
 
-  const positionAttribute = merged.getAttribute('position');
-  const vertexCount = positionAttribute.count;
-  const skinIndices = new Uint16Array(vertexCount * 4);
-  const skinWeights = new Float32Array(vertexCount * 4);
-  const epsilon = 0.0005;
+  const posAttr = merged.getAttribute('position');
+  const vCount = posAttr.count;
+  const skinIndices = new Uint16Array(vCount * 4);
+  const skinWeights = new Float32Array(vCount * 4);
+  const eps = 0.0005;
 
-  for (let vertex = 0; vertex < vertexCount; vertex++) {
-    const px = positionAttribute.getX(vertex);
-    const py = positionAttribute.getY(vertex);
-    const pz = positionAttribute.getZ(vertex);
+  for (let v = 0; v < vCount; v++) {
+    const px = posAttr.getX(v);
+    const py = posAttr.getY(v);
+    const pz = posAttr.getZ(v);
 
-    let weight0 = 0;
-    let weight1 = 0;
-    let weight2 = 0;
-    let weight3 = 0;
-    let index0 = 0;
-    let index1 = 0;
-    let index2 = 0;
-    let index3 = 0;
+    let w0 = 0, w1 = 0, w2 = 0, w3 = 0;
+    let i0 = 0, i1 = 0, i2 = 0, i3 = 0;
 
-    for (let segmentIndex = 0; segmentIndex < segments.length; segmentIndex++) {
-      const segment = segments[segmentIndex];
-      const relativeX = px - segment.start.x;
-      const relativeY = py - segment.start.y;
-      const relativeZ = pz - segment.start.z;
+    for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+      const seg = segments[sIdx];
+      const apx = px - seg.a.x;
+      const apy = py - seg.a.y;
+      const apz = pz - seg.a.z;
 
-      let t =
-        (relativeX * segment.direction.x +
-          relativeY * segment.direction.y +
-          relativeZ * segment.direction.z) /
-        segment.directionLengthSquared;
+      let t = (apx * seg.ab.x + apy * seg.ab.y + apz * seg.ab.z) / seg.abLenSq;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
 
-      t = THREE.MathUtils.clamp(t, 0, 1);
+      const cx = seg.a.x + seg.ab.x * t;
+      const cy = seg.a.y + seg.ab.y * t;
+      const cz = seg.a.z + seg.ab.z * t;
 
-      const closestX = segment.start.x + segment.direction.x * t;
-      const closestY = segment.start.y + segment.direction.y * t;
-      const closestZ = segment.start.z + segment.direction.z * t;
+      const dx = px - cx;
+      const dy = py - cy;
+      const dz = pz - cz;
+      const d2 = dx * dx + dy * dy + dz * dz + eps;
+      const w = 1 / (d2 * d2);
 
-      const dx = px - closestX;
-      const dy = py - closestY;
-      const dz = pz - closestZ;
-      const distanceSquared = dx * dx + dy * dy + dz * dz + epsilon;
-      const weight = 1 / (distanceSquared * distanceSquared);
-
-      if (weight > weight0) {
-        weight3 = weight2;
-        index3 = index2;
-        weight2 = weight1;
-        index2 = index1;
-        weight1 = weight0;
-        index1 = index0;
-        weight0 = weight;
-        index0 = segmentIndex;
-      } else if (weight > weight1) {
-        weight3 = weight2;
-        index3 = index2;
-        weight2 = weight1;
-        index2 = index1;
-        weight1 = weight;
-        index1 = segmentIndex;
-      } else if (weight > weight2) {
-        weight3 = weight2;
-        index3 = index2;
-        weight2 = weight;
-        index2 = segmentIndex;
-      } else if (weight > weight3) {
-        weight3 = weight;
-        index3 = segmentIndex;
+      if (w > w0) {
+        w3 = w2; i3 = i2;
+        w2 = w1; i2 = i1;
+        w1 = w0; i1 = i0;
+        w0 = w; i0 = sIdx;
+      } else if (w > w1) {
+        w3 = w2; i3 = i2;
+        w2 = w1; i2 = i1;
+        w1 = w; i1 = sIdx;
+      } else if (w > w2) {
+        w3 = w2; i3 = i2;
+        w2 = w; i2 = sIdx;
+      } else if (w > w3) {
+        w3 = w; i3 = sIdx;
       }
     }
 
-    const sum =
-      weight0 + weight1 + weight2 + weight3 || 1;
-    const offset = vertex * 4;
-
-    skinIndices[offset] = index0;
-    skinIndices[offset + 1] = index1;
-    skinIndices[offset + 2] = index2;
-    skinIndices[offset + 3] = index3;
-
-    skinWeights[offset] = weight0 / sum;
-    skinWeights[offset + 1] = weight1 / sum;
-    skinWeights[offset + 2] = weight2 / sum;
-    skinWeights[offset + 3] = weight3 / sum;
+    const sum = w0 + w1 + w2 + w3 || 1;
+    const o = v * 4;
+    skinIndices[o] = i0;
+    skinIndices[o + 1] = i1;
+    skinIndices[o + 2] = i2;
+    skinIndices[o + 3] = i3;
+    skinWeights[o] = w0 / sum;
+    skinWeights[o + 1] = w1 / sum;
+    skinWeights[o + 2] = w2 / sum;
+    skinWeights[o + 3] = w3 / sum;
   }
 
-  merged.setAttribute(
-    'skinIndex',
-    new THREE.BufferAttribute(skinIndices, 4)
-  );
-  merged.setAttribute(
-    'skinWeight',
-    new THREE.BufferAttribute(skinWeights, 4)
-  );
+  merged.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndices, 4));
+  merged.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeights, 4));
   merged.computeBoundingBox();
   merged.computeBoundingSphere();
 
+  // --- Knochen-Hierarchie ---
   const bones = [];
   const bonesByName = {};
 
@@ -415,10 +351,7 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
       bone.position.copy(W[name]).sub(W[parentName]);
       bonesByName[parentName].add(bone);
     } else {
-      // Root-Bone muss in einem SkinnedMesh auf der lokalen
-      // Ursprungposition bleiben. Die Geometrie enthält bereits
-      // absolute lokale Positionen.
-      bone.position.set(0, 0, 0);
+      bone.position.copy(W[name]);
     }
 
     bone.userData.restPos = bone.position.clone();
@@ -431,7 +364,6 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
 
   const material = createMaterialPreset(p.preset);
   const skinnedMesh = new THREE.SkinnedMesh(merged, material);
-
   skinnedMesh.name = `Character_${++_charCounter}`;
   skinnedMesh.castShadow = true;
   skinnedMesh.receiveShadow = true;
@@ -442,7 +374,6 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
 
   skinnedMesh.add(bones[0]);
   skinnedMesh.updateMatrixWorld(true);
-
   const skeleton = new THREE.Skeleton(bones);
   skinnedMesh.bind(skeleton);
 
