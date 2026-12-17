@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 let _charCounter = 0;
 
@@ -11,6 +10,9 @@ export const DEFAULT_CHARACTER_PARAMS = {
   headSize: 1.0,
   thickness: 1.0,
   preset: 'skin',
+  hair: 'short',
+  hairColor: '#3a2818',
+  eyeColor: '#1a1a1a',
 };
 
 export function createMaterialPreset(preset, colorOverride = null) {
@@ -20,9 +22,9 @@ export function createMaterialPreset(preset, colorOverride = null) {
         color: colorOverride != null ? colorOverride : 0xe0ac8b,
         roughness: 0.55,
         metalness: 0.0,
-        clearcoat: 0.15,
+        clearcoat: 0.12,
         clearcoatRoughness: 0.6,
-        sheen: 0.35,
+        sheen: 0.3,
         sheenColor: new THREE.Color(0xffaa88),
       });
     case 'cloth':
@@ -96,23 +98,27 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
   const lowerArmLen = 0.245 * s * armL;
 
   const W = {
-    Hips: new THREE.Vector3(0, hipY, 0),
-    Spine: new THREE.Vector3(0, spineY, 0),
-    Chest: new THREE.Vector3(0, chestY, 0),
-    Neck: new THREE.Vector3(0, neckY, 0),
-    Head: new THREE.Vector3(0, headY, 0),
-    L_UpperArm: new THREE.Vector3(shoulderX, shoulderY, 0),
-    L_LowerArm: new THREE.Vector3(shoulderX + upperArmLen, shoulderY, 0),
-    L_Hand: new THREE.Vector3(shoulderX + upperArmLen + lowerArmLen, shoulderY, 0),
-    R_UpperArm: new THREE.Vector3(-shoulderX, shoulderY, 0),
-    R_LowerArm: new THREE.Vector3(-shoulderX - upperArmLen, shoulderY, 0),
-    R_Hand: new THREE.Vector3(-shoulderX - upperArmLen - lowerArmLen, shoulderY, 0),
-    L_UpperLeg: new THREE.Vector3(hipWidth, hipY, 0),
-    L_LowerLeg: new THREE.Vector3(hipWidth, hipY - upperLegLen, 0),
-    L_Foot: new THREE.Vector3(hipWidth, footH, 0),
-    R_UpperLeg: new THREE.Vector3(-hipWidth, hipY, 0),
-    R_LowerLeg: new THREE.Vector3(-hipWidth, hipY - upperLegLen, 0),
-    R_Foot: new THREE.Vector3(-hipWidth, footH, 0),
+    Hips: [0, hipY, 0],
+    Spine: [0, spineY, 0],
+    Chest: [0, chestY, 0],
+    Neck: [0, neckY, 0],
+    Head: [0, headY, 0],
+
+    L_UpperArm: [shoulderX, shoulderY, 0],
+    L_LowerArm: [shoulderX + upperArmLen, shoulderY, 0],
+    L_Hand: [shoulderX + upperArmLen + lowerArmLen, shoulderY, 0],
+
+    R_UpperArm: [-shoulderX, shoulderY, 0],
+    R_LowerArm: [-shoulderX - upperArmLen, shoulderY, 0],
+    R_Hand: [-shoulderX - upperArmLen - lowerArmLen, shoulderY, 0],
+
+    L_UpperLeg: [hipWidth, hipY, 0],
+    L_LowerLeg: [hipWidth, hipY - upperLegLen, 0],
+    L_Foot: [hipWidth, footH, 0],
+
+    R_UpperLeg: [-hipWidth, hipY, 0],
+    R_LowerLeg: [-hipWidth, hipY - upperLegLen, 0],
+    R_Foot: [-hipWidth, footH, 0],
   };
 
   const Tails = {
@@ -120,19 +126,23 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
     Spine: W.Chest,
     Chest: W.Neck,
     Neck: W.Head,
-    Head: new THREE.Vector3(0, headY + 0.17 * s * headS, 0),
+    Head: [0, headY + 0.17 * s * headS, 0],
+
     L_UpperArm: W.L_LowerArm,
     L_LowerArm: W.L_Hand,
-    L_Hand: new THREE.Vector3(W.L_Hand.x + 0.09 * s, W.L_Hand.y, 0),
+    L_Hand: [W.L_Hand[0] + 0.09 * s, W.L_Hand[1], 0],
+
     R_UpperArm: W.R_LowerArm,
     R_LowerArm: W.R_Hand,
-    R_Hand: new THREE.Vector3(W.R_Hand.x - 0.09 * s, W.R_Hand.y, 0),
+    R_Hand: [W.R_Hand[0] - 0.09 * s, W.R_Hand[1], 0],
+
     L_UpperLeg: W.L_LowerLeg,
     L_LowerLeg: W.L_Foot,
-    L_Foot: new THREE.Vector3(W.L_Foot.x, W.L_Foot.y, 0.14 * s),
+    L_Foot: [W.L_Foot[0], W.L_Foot[1], 0.14 * s],
+
     R_UpperLeg: W.R_LowerLeg,
     R_LowerLeg: W.R_Foot,
-    R_Foot: new THREE.Vector3(W.R_Foot.x, W.R_Foot.y, 0.14 * s),
+    R_Foot: [W.R_Foot[0], W.R_Foot[1], 0.14 * s],
   };
 
   const order = [
@@ -141,15 +151,19 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
     ['Chest', 'Spine'],
     ['Neck', 'Chest'],
     ['Head', 'Neck'],
+
     ['L_UpperArm', 'Chest'],
     ['L_LowerArm', 'L_UpperArm'],
     ['L_Hand', 'L_LowerArm'],
+
     ['R_UpperArm', 'Chest'],
     ['R_LowerArm', 'R_UpperArm'],
     ['R_Hand', 'R_LowerArm'],
+
     ['L_UpperLeg', 'Hips'],
     ['L_LowerLeg', 'L_UpperLeg'],
     ['L_Foot', 'L_LowerLeg'],
+
     ['R_UpperLeg', 'Hips'],
     ['R_LowerLeg', 'R_UpperLeg'],
     ['R_Foot', 'R_LowerLeg'],
@@ -173,7 +187,7 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
     { x: 0.15 * s * sw * th, y: 0.11 * s, z: 0.105 * s * th }
   );
 
-  // Bauch / Wirbelsäule
+  // Bauch
   addGeo(
     new THREE.CapsuleGeometry(0.105 * s * th, 0.14 * s, 6, 16),
     new THREE.Vector3(0, (hipY + chestY) / 2, 0),
@@ -253,22 +267,18 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
     );
   }
 
-  let merged;
-  try {
-    merged = mergeGeometries(geos, false);
-  } catch (e) {
-    // Fallback: einzeln nicht möglich -> Fehler weiterwerfen
-    throw new Error('Charakter-Geometrie konnte nicht zusammengeführt werden: ' + e.message);
-  }
-  if (!merged) throw new Error('Charakter-Geometrie konnte nicht zusammengeführt werden.');
+  const merged = mergeGeometriesSimple(geos);
   for (const g of geos) g.dispose();
 
-  // --- Automatische Knochengewichte (Distanz zu Knochensegmenten) ---
+  // Automatische Knochengewichte
   const segments = order.map(([name], index) => {
-    const a = W[name].clone();
-    const b = Tails[name].clone();
-    const ab = b.clone().sub(a);
-    return { index, a, ab, abLenSq: Math.max(ab.lengthSq(), 1e-8) };
+    const a = W[name];
+    const b = Tails[name];
+    const abx = b[0] - a[0];
+    const aby = b[1] - a[1];
+    const abz = b[2] - a[2];
+    const lenSq = Math.max(abx * abx + aby * aby + abz * abz, 1e-8);
+    return { index, a, abx, aby, abz, lenSq };
   });
 
   const posAttr = merged.getAttribute('position');
@@ -287,17 +297,17 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
 
     for (let sIdx = 0; sIdx < segments.length; sIdx++) {
       const seg = segments[sIdx];
-      const apx = px - seg.a.x;
-      const apy = py - seg.a.y;
-      const apz = pz - seg.a.z;
+      const apx = px - seg.a[0];
+      const apy = py - seg.a[1];
+      const apz = pz - seg.a[2];
 
-      let t = (apx * seg.ab.x + apy * seg.ab.y + apz * seg.ab.z) / seg.abLenSq;
+      let t = (apx * seg.abx + apy * seg.aby + apz * seg.abz) / seg.lenSq;
       if (t < 0) t = 0;
       else if (t > 1) t = 1;
 
-      const cx = seg.a.x + seg.ab.x * t;
-      const cy = seg.a.y + seg.ab.y * t;
-      const cz = seg.a.z + seg.ab.z * t;
+      const cx = seg.a[0] + seg.abx * t;
+      const cy = seg.a[1] + seg.aby * t;
+      const cz = seg.a[2] + seg.abz * t;
 
       const dx = px - cx;
       const dy = py - cy;
@@ -322,7 +332,7 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
       }
     }
 
-    const sum = w0 + w1 + w2 + w3 || 1;
+    const sum = (w0 + w1 + w2 + w3) || 1;
     const o = v * 4;
     skinIndices[o] = i0;
     skinIndices[o + 1] = i1;
@@ -339,7 +349,7 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
   merged.computeBoundingBox();
   merged.computeBoundingSphere();
 
-  // --- Knochen-Hierarchie ---
+  // Knochen-Hierarchie
   const bones = [];
   const bonesByName = {};
 
@@ -347,11 +357,13 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
     const bone = new THREE.Bone();
     bone.name = namePrefix ? `${namePrefix}_${name}` : name;
 
+    const wp = W[name];
     if (parentName) {
-      bone.position.copy(W[name]).sub(W[parentName]);
+      const pp = W[parentName];
+      bone.position.set(wp[0] - pp[0], wp[1] - pp[1], wp[2] - pp[2]);
       bonesByName[parentName].add(bone);
     } else {
-      bone.position.copy(W[name]);
+      bone.position.set(wp[0], wp[1], wp[2]);
     }
 
     bone.userData.restPos = bone.position.clone();
@@ -377,5 +389,160 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
   const skeleton = new THREE.Skeleton(bones);
   skinnedMesh.bind(skeleton);
 
+  // Gesicht + Haare als Kinder des Kopf-Knochens (folgen der Kopfdrehung)
+  const headBone = bonesByName['Head'];
+  if (headBone) {
+    addFaceAndHair(headBone, p, s, headS);
+  }
+
   return skinnedMesh;
+}
+
+function addFaceAndHair(headBone, p, s, headS) {
+  const faceGroup = new THREE.Group();
+  faceGroup.name = 'Face';
+
+  const baseY = 0.105 * s * headS; // Kopf-Kugel-Mittelpunkt relativ zum Head-Bone
+
+  // --- Augen ---
+  const eyeColor = new THREE.Color(p.eyeColor || '#1a1a1a');
+  const eyeMat = new THREE.MeshStandardMaterial({
+    color: eyeColor,
+    roughness: 0.25,
+    metalness: 0.0,
+  });
+  const eyeR = 0.017 * s * headS;
+  const eyeGeo = new THREE.SphereGeometry(eyeR, 14, 10);
+
+  for (const sign of [-1, 1]) {
+    const eye = new THREE.Mesh(eyeGeo, eyeMat);
+    eye.position.set(sign * 0.038 * s * headS, baseY + 0.025 * s * headS, 0.092 * s * headS);
+    eye.name = sign < 0 ? 'Eye_R' : 'Eye_L';
+    eye.userData.isFaceFeature = true;
+    eye.renderOrder = 1;
+    faceGroup.add(eye);
+  }
+
+  // --- Augenbrauen ---
+  const browMat = new THREE.MeshStandardMaterial({ color: 0x2a1a0a, roughness: 0.9 });
+  const browGeo = new THREE.BoxGeometry(0.038 * s * headS, 0.006 * s * headS, 0.012 * s * headS);
+  for (const sign of [-1, 1]) {
+    const brow = new THREE.Mesh(browGeo, browMat);
+    brow.position.set(sign * 0.038 * s * headS, baseY + 0.058 * s * headS, 0.092 * s * headS);
+    brow.rotation.z = sign * 0.12;
+    brow.userData.isFaceFeature = true;
+    faceGroup.add(brow);
+  }
+
+  // --- Mund ---
+  const mouthMat = new THREE.MeshStandardMaterial({ color: 0x8a3a3a, roughness: 0.7 });
+  const mouthGeo = new THREE.BoxGeometry(0.045 * s * headS, 0.008 * s * headS, 0.012 * s * headS);
+  const mouth = new THREE.Mesh(mouthGeo, mouthMat);
+  mouth.position.set(0, baseY - 0.045 * s * headS, 0.098 * s * headS);
+  mouth.userData.isFaceFeature = true;
+  faceGroup.add(mouth);
+
+  // --- Ohren ---
+  const earMat = new THREE.MeshStandardMaterial({ color: 0xe0ac8b, roughness: 0.6 });
+  const earGeo = new THREE.SphereGeometry(0.025 * s * headS, 10, 8);
+  for (const sign of [-1, 1]) {
+    const ear = new THREE.Mesh(earGeo, earMat);
+    ear.position.set(sign * 0.105 * s * headS, baseY + 0.005 * s * headS, 0);
+    ear.scale.set(0.4, 1.0, 0.8);
+    ear.userData.isFaceFeature = true;
+    faceGroup.add(ear);
+  }
+
+  // --- Haare ---
+  const hairStyle = p.hair || 'short';
+  if (hairStyle !== 'none') {
+    const hairColor = new THREE.Color(p.hairColor || '#3a2818');
+    const hairMat = new THREE.MeshStandardMaterial({
+      color: hairColor,
+      roughness: 0.85,
+      metalness: 0.0,
+    });
+
+    // Haarkappe (obere Halbkugel)
+    const capRadius = 0.120 * s * headS;
+    const capGeo = new THREE.SphereGeometry(
+      capRadius, 24, 14,
+      0, Math.PI * 2,        // phi
+      0, Math.PI * 0.58      // theta: obere ~58%
+    );
+    capGeo.scale(0.97, 0.95, 1.05);
+    const cap = new THREE.Mesh(capGeo, hairMat);
+    cap.position.set(0, baseY + 0.04 * s * headS, -0.01 * s * headS);
+    cap.userData.isFaceFeature = true;
+    faceGroup.add(cap);
+
+    if (hairStyle === 'long') {
+      // Hintere Haare: Kapsel am Hinterkopf bis Nacken
+      const backGeo = new THREE.CapsuleGeometry(0.09 * s * headS, 0.15 * s * headS, 6, 14);
+      backGeo.scale(1.0, 1.0, 0.55);
+      const back = new THREE.Mesh(backGeo, hairMat);
+      back.position.set(0, baseY - 0.04 * s * headS, -0.07 * s * headS);
+      back.userData.isFaceFeature = true;
+      faceGroup.add(back);
+
+      // Seitliche Strähnen
+      const sideGeo = new THREE.CapsuleGeometry(0.032 * s * headS, 0.11 * s * headS, 6, 10);
+      for (const sign of [-1, 1]) {
+        const side = new THREE.Mesh(sideGeo, hairMat);
+        side.position.set(sign * 0.105 * s * headS, baseY - 0.03 * s * headS, 0.01 * s * headS);
+        side.userData.isFaceFeature = true;
+        faceGroup.add(side);
+      }
+    }
+  }
+
+  headBone.add(faceGroup);
+}
+
+function mergeGeometriesSimple(geos) {
+  let totalVerts = 0;
+  let totalIndices = 0;
+  for (let g of geos) {
+    if (!g.index) g = g.toNonIndexed();
+    totalVerts += g.attributes.position.count;
+    if (g.index) totalIndices += g.index.count;
+  }
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const indices = new Uint32Array(totalIndices);
+
+  let vOffset = 0;
+  let iOffset = 0;
+
+  for (let g of geos) {
+    if (!g.index) g = g.toNonIndexed();
+    const pos = g.attributes.position;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const norm = g.attributes.normal;
+    const idx = g.index;
+
+    for (let i = 0; i < pos.count; i++) {
+      positions[(vOffset + i) * 3] = pos.getX(i);
+      positions[(vOffset + i) * 3 + 1] = pos.getY(i);
+      positions[(vOffset + i) * 3 + 2] = pos.getZ(i);
+
+      normals[(vOffset + i) * 3] = norm.getX(i);
+      normals[(vOffset + i) * 3 + 1] = norm.getY(i);
+      normals[(vOffset + i) * 3 + 2] = norm.getZ(i);
+    }
+
+    for (let i = 0; i < idx.count; i++) {
+      indices[iOffset + i] = idx.getX(i) + vOffset;
+    }
+
+    vOffset += pos.count;
+    iOffset += idx.count;
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setIndex(new THREE.BufferAttribute(indices, 1));
+  return merged;
 }
