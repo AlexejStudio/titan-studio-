@@ -9,7 +9,6 @@ html, body {
 .spacer { flex: 1; }
 .hidden { display: none !important; }
 
-/* Topbar */
 #topbar {
   display: flex; align-items: center; gap: 8px;
   height: 44px; padding: 0 12px;
@@ -31,7 +30,6 @@ html, body {
 .btn-danger { background: #8a3a3a; border-color: #a54a4a; }
 .btn-danger:hover { background: #a54a4a; }
 
-/* Primitive bar */
 #primitive-bar {
   display: flex; gap: 6px; padding: 6px 12px;
   background: #14141b; border-bottom: 1px solid #2a2a36;
@@ -52,7 +50,6 @@ html, body {
 }
 .prim-char:hover { background: #3ea167; }
 
-/* Transform bar */
 #transform-bar {
   display: flex; align-items: center; gap: 6px;
   height: 44px; padding: 0 12px;
@@ -69,7 +66,14 @@ html, body {
 }
 .seg-btn.active { background: #2a6fc4; color: #fff; border-color: #3a7fd4; }
 
-/* Viewport */
+.view-select {
+  padding: 6px 10px; min-height: 30px;
+  background: #26262f; border: 1px solid #35353f; color: #d8d8e0;
+  border-radius: 4px; font-size: 12px; cursor: pointer;
+  font-family: inherit; flex-shrink: 0;
+  touch-action: manipulation;
+}
+
 #viewport-wrap { flex: 1; position: relative; min-height: 0; overflow: hidden; }
 #viewport { position: absolute; inset: 0; overflow: hidden; }
 #viewport canvas {
@@ -86,7 +90,6 @@ html, body {
   z-index: 2;
 }
 
-/* Tabs */
 #tabs {
   display: flex; height: 40px; background: #1a1a22;
   border-top: 1px solid #2a2a36; flex-shrink: 0;
@@ -98,9 +101,8 @@ html, body {
 }
 .tab.active { color: #4da3ff; border-bottom-color: #4da3ff; background: #14141b; }
 
-/* Panels */
 #panels {
-  height: 155px; background: #14141b; flex-shrink: 0;
+  height: 180px; background: #14141b; flex-shrink: 0;
   border-top: 1px solid #2a2a36; position: relative; overflow: hidden;
 }
 .panel {
@@ -110,7 +112,6 @@ html, body {
 .panel.active { display: block; }
 .muted { color: #6a6a75; font-size: 12px; padding: 8px 0; }
 
-/* Object list */
 #object-list { list-style: none; }
 #object-list li {
   padding: 8px 10px; margin-bottom: 3px; cursor: pointer;
@@ -128,7 +129,6 @@ html, body {
 .obj-tag.bone { background: #2e8b57; color: #fff; }
 .obj-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Character panel */
 .char-row { margin-bottom: 8px; }
 .char-row .field-label {
   display: flex; justify-content: space-between;
@@ -136,6 +136,7 @@ html, body {
   text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600;
 }
 .char-row .slider { width: 100%; accent-color: #4da3ff; }
+.char-inline { display: flex; gap: 6px; align-items: center; }
 .char-actions { display: flex; gap: 6px; margin-top: 8px; }
 .char-actions .btn { flex: 1; }
 .select-input {
@@ -144,8 +145,12 @@ html, body {
   border-radius: 3px; font-size: 12px; font-family: inherit;
 }
 .select-input:focus { outline: none; border-color: #4da3ff; }
+.color-input {
+  width: 44px; height: 32px;
+  padding: 2px; border: 1px solid #2a2a36; border-radius: 3px;
+  background: #0f0f14; cursor: pointer;
+}
 
-/* Inspector */
 .field { margin-bottom: 10px; }
 .field-label {
   display: block; font-size: 10px; color: #8a8a95;
@@ -164,12 +169,17 @@ html, body {
 .field input[type="color"] { padding: 2px; cursor: pointer; height: 32px; }
 .field .slider { width: 100%; accent-color: #4da3ff; }
 
-/* Animation */
 .anim-bar { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
 .anim-bar .btn { flex: 1 1 auto; min-width: 70px; font-size: 11px; padding: 5px 8px; }
-#anim-info { color: #8ac8ff; font-size: 11px; padding: 4px 0; }
+.anim-timeline {
+  display: flex; flex-direction: column; gap: 4px; padding: 4px 0;
+}
+.anim-timeline .slider { width: 100%; accent-color: #4da3ff; }
+.anim-time-label {
+  font-size: 11px; color: #8ac8ff; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 
-/* Welcome */
 .welcome-overlay {
   position: fixed; inset: 0; background: rgba(0,0,0,0.75);
   display: flex; align-items: center; justify-content: center;
@@ -183,13 +193,11 @@ html, body {
 .welcome-box ol { padding-left: 20px; line-height: 1.7; font-size: 13px; margin-bottom: 16px; }
 .welcome-box li { margin-bottom: 4px; }
 
-/* Portrait schmal */
 @media (max-width: 640px) and (orientation: portrait) {
-  #panels { height: 155px; }
+  #panels { height: 180px; }
   .brand { font-size: 12px; }
 }
 
-/* Querformat (Landscape): Viewport links, Seitenleiste rechts */
 @media (orientation: landscape) and (max-height: 600px) {
   #app {
     display: grid;
@@ -227,6 +235,7 @@ html, body {
   .btn { min-height: 26px; padding: 4px 8px; font-size: 11px; }
   .prim-btn { min-height: 26px; padding: 4px 10px; font-size: 11px; }
   .seg-btn { min-height: 26px; padding: 4px 10px; font-size: 11px; }
+  .view-select { min-height: 26px; padding: 4px 8px; font-size: 11px; }
   #hint { bottom: 4px; font-size: 10px; padding: 2px 8px; }
   .tab { font-size: 11px; }
-    }
+  }
