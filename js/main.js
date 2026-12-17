@@ -1,5 +1,5 @@
-import { Studio } from './Studio.js';
-import { AnimationRecorder, exportGLB, exportGLTF, importGLTF, downloadBlob } from './Features.js';
+import { Studio } from './Studio.js?v=2';
+import { AnimationRecorder, exportGLB, exportGLTF, importGLTF, downloadBlob } from './Features.js?v=2';
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,7 +49,6 @@ function bindUI() {
     });
   });
 
-  // Kamera auf Gittermitte zurücksetzen
   $('btn-center').addEventListener('click', () => {
     studio.resetCamera();
   });
