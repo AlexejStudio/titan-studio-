@@ -1,10 +1,20 @@
-import { Studio } from './Studio.js?v=2';
-import { AnimationRecorder, exportGLB, exportGLTF, importGLTF, downloadBlob } from './Features.js?v=2';
+import { Studio } from './Studio.js?v=3';
+import { AnimationRecorder, exportGLB, exportGLTF, importGLTF, downloadBlob } from './Features.js?v=3';
+import { DEFAULT_CHARACTER_PARAMS } from './Character.js?v=3';
 
 const $ = (id) => document.getElementById(id);
 
 let studio = null;
 let recorder = null;
+
+const charSliderDefs = {
+  height: { input: 'char-height', label: 'val-height', fixed: 2 },
+  shoulderWidth: { input: 'char-shoulder', label: 'val-shoulder', fixed: 2 },
+  armLength: { input: 'char-arm', label: 'val-arm', fixed: 2 },
+  legLength: { input: 'char-leg', label: 'val-leg', fixed: 2 },
+  headSize: { input: 'char-head', label: 'val-head', fixed: 2 },
+  thickness: { input: 'char-thick', label: 'val-thick', fixed: 2 },
+};
 
 function boot() {
   try {
@@ -12,18 +22,25 @@ function boot() {
     recorder = new AnimationRecorder(studio);
 
     studio.onSelectionChange = () => {
-      refreshObjectList();
-      buildInspector();
-      if (studio.selected && studio.selected.isBone) {
-        document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
-        document.querySelector('.seg-btn[data-mode="rotate"]').classList.add('active');
-      }
+      refreshAll();
+      // Gizmo-Modus in der Leiste synchronisieren
+      const mode = studio.transformControls.mode;
+      document.querySelectorAll('.seg-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.mode === mode);
+      });
+    };
+
+    studio.onSceneChanged = () => {
+      refreshAll();
     };
 
     bindUI();
-    refreshObjectList();
+    refreshAll();
 
-    if (!localStorage.getItem('titan-studio-welcomed')) {
+    const loaded = studio.tryLoadSavedScene();
+    if (loaded) {
+      refreshAll();
+    } else if (!localStorage.getItem('titan-studio-welcomed')) {
       $('welcome').classList.remove('hidden');
     }
   } catch (err) {
@@ -34,13 +51,30 @@ function boot() {
   }
 }
 
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.tab === name);
+  });
+  document.querySelectorAll('.panel').forEach(p => {
+    p.classList.toggle('active', p.dataset.panel === name);
+  });
+}
+
 function bindUI() {
+  // Primitive + Charakter
   document.querySelectorAll('.prim-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      studio.addPrimitive(btn.dataset.prim);
+      if (btn.dataset.prim === 'character') {
+        studio.addCharacter();
+        refreshAll();
+        switchTab('character');
+      } else {
+        studio.addPrimitive(btn.dataset.prim);
+      }
     });
   });
 
+  // Transform-Modus
   document.querySelectorAll('.seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
@@ -49,8 +83,19 @@ function bindUI() {
     });
   });
 
-  $('btn-center').addEventListener('click', () => {
-    studio.resetCamera();
+  $('btn-center').addEventListener('click', () => studio.resetCamera());
+
+  $('btn-rest-pose').addEventListener('click', () => {
+    recorder.stop(false);
+    studio.resetPose();
+    buildInspector();
+  });
+
+  $('btn-undo').addEventListener('click', () => {
+    if (studio.undo()) {
+      recorder.clear();
+      refreshAll();
+    }
   });
 
   $('btn-rig').addEventListener('click', () => {
@@ -62,23 +107,40 @@ function bindUI() {
     const count = parseInt(countStr, 10);
     if (isNaN(count) || count < 2 || count > 6) { alert('2 bis 6 Bones.'); return; }
     studio.rigSelected(count);
+    refreshAll();
   });
 
   $('btn-delete').addEventListener('click', () => {
     if (!studio.selected) { alert('Nichts ausgewählt.'); return; }
     if (!confirm('Objekt löschen?')) return;
     studio.deleteSelected();
+    refreshAll();
   });
 
+  // Tabs
   document.querySelectorAll('.tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-      tab.classList.add('active');
-      document.querySelector(`.panel[data-panel="${tab.dataset.tab}"]`).classList.add('active');
-    });
+    tab.addEventListener('click', () => switchTab(tab.dataset.tab));
   });
 
+  // Charakter-Regler
+  for (const [key, def] of Object.entries(charSliderDefs)) {
+    const inp = $(def.input);
+    const lab = $(def.label);
+    inp.addEventListener('input', () => {
+      lab.textContent = parseFloat(inp.value).toFixed(def.fixed);
+    });
+    inp.addEventListener('change', () => {
+      applyCharacterParams();
+    });
+  }
+  $('char-preset').addEventListener('change', () => applyCharacterParams());
+  $('char-apply').addEventListener('click', () => applyCharacterParams());
+  $('char-reset').addEventListener('click', () => {
+    setCharacterSliders(DEFAULT_CHARACTER_PARAMS);
+    applyCharacterParams();
+  });
+
+  // Export
   $('btn-export').addEventListener('click', async () => {
     const useGLB = confirm('OK = GLB (binär)\nAbbrechen = GLTF (Text)');
     try {
@@ -98,14 +160,15 @@ function bindUI() {
     }
   });
 
+  // Import
   $('btn-import').addEventListener('click', () => $('file-input').click());
   $('file-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     try {
       await importGLTF(studio, file);
-      refreshObjectList();
-      buildInspector();
+      studio.saveState();
+      refreshAll();
     } catch (err) {
       alert('Import-Fehler:\n' + (err && err.message ? err.message : String(err)));
       console.error(err);
@@ -113,6 +176,7 @@ function bindUI() {
     e.target.value = '';
   });
 
+  // Animation
   $('anim-key').addEventListener('click', () => {
     recorder.recordKeyframe();
     refreshAnimInfo();
@@ -122,6 +186,7 @@ function bindUI() {
   });
   $('anim-stop').addEventListener('click', () => {
     recorder.stop();
+    buildInspector();
   });
   $('anim-clear').addEventListener('click', () => {
     if (!confirm('Alle Keyframes löschen?')) return;
@@ -129,10 +194,64 @@ function bindUI() {
     refreshAnimInfo();
   });
 
+  // Welcome
   $('welcome-close').addEventListener('click', () => {
     $('welcome').classList.add('hidden');
     localStorage.setItem('titan-studio-welcomed', '1');
   });
+}
+
+function getActiveCharacter() {
+  if (studio.selected && studio.selected.userData && studio.selected.userData.isCharacter) {
+    return studio.selected;
+  }
+  if (studio.selected && studio.selected.isBone) {
+    let cur = studio.selected;
+    while (cur) {
+      if (cur.userData && cur.userData.isCharacter) return cur;
+      cur = cur.parent;
+    }
+  }
+  return studio.objects.find(o => o.userData && o.userData.isCharacter) || null;
+}
+
+function setCharacterSliders(params) {
+  for (const [key, def] of Object.entries(charSliderDefs)) {
+    const val = params[key] != null ? params[key] : DEFAULT_CHARACTER_PARAMS[key];
+    const inp = $(def.input);
+    const lab = $(def.label);
+    inp.value = val;
+    lab.textContent = parseFloat(val).toFixed(def.fixed);
+  }
+  $('char-preset').value = params.preset || 'skin';
+}
+
+function applyCharacterParams() {
+  const char = getActiveCharacter();
+  if (!char) return;
+  const params = {
+    height: parseFloat($('char-height').value),
+    shoulderWidth: parseFloat($('char-shoulder').value),
+    armLength: parseFloat($('char-arm').value),
+    legLength: parseFloat($('char-leg').value),
+    headSize: parseFloat($('char-head').value),
+    thickness: parseFloat($('char-thick').value),
+    preset: $('char-preset').value,
+  };
+  studio.rebuildCharacter(char, params);
+  refreshAll();
+}
+
+function refreshCharacterPanel() {
+  const char = getActiveCharacter();
+  if (!char) {
+    $('char-empty').classList.remove('hidden');
+    $('char-controls').classList.add('hidden');
+    return;
+  }
+  $('char-empty').classList.add('hidden');
+  $('char-controls').classList.remove('hidden');
+  setCharacterSliders(char.userData.humanoidParams || DEFAULT_CHARACTER_PARAMS);
 }
 
 function refreshObjectList() {
@@ -147,10 +266,15 @@ function refreshObjectList() {
     const li = document.createElement('li');
     const tag = document.createElement('span');
     tag.className = 'obj-tag ' + (isBone ? 'bone' : 'mesh');
-    tag.textContent = isBone ? 'BONE' : (obj.isSkinnedMesh ? 'SKIN' : 'MESH');
+    let tagText = 'MESH';
+    if (isBone) tagText = 'BONE';
+    else if (obj.isSkinnedMesh) tagText = 'SKIN';
+    tag.textContent = tagText;
+
     const name = document.createElement('span');
     name.className = 'obj-name';
     name.textContent = obj.name || '(unbenannt)';
+
     li.appendChild(tag);
     li.appendChild(name);
     if (studio.selected === obj) li.classList.add('selected');
@@ -185,6 +309,7 @@ function buildInspector() {
       obj.name = inp.value;
       refreshObjectList();
     });
+    inp.addEventListener('change', () => studio.saveState());
     return inp;
   });
 
@@ -192,14 +317,54 @@ function buildInspector() {
   addTriplet(body, 'Rotation', obj.rotation);
   addTriplet(body, 'Scale', obj.scale);
 
-  if (obj.material && obj.material.color) {
-    addField(body, 'Farbe', () => {
-      const inp = document.createElement('input');
-      inp.type = 'color';
-      inp.value = '#' + obj.material.color.getHexString();
-      inp.addEventListener('input', () => obj.material.color.set(inp.value));
-      return inp;
+  // Material nur für Meshes (nicht für Bones)
+  if (!obj.isBone && obj.material) {
+    // Preset-Auswahl
+    addField(body, 'Material-Preset', () => {
+      const sel = document.createElement('select');
+      sel.className = 'select-input';
+      const presets = [
+        ['skin', 'Haut'],
+        ['cloth', 'Stoff / Rüstung'],
+        ['metal', 'Metall'],
+        ['plastic', 'Kunststoff'],
+        ['stone', 'Stein'],
+        ['glass', 'Glas'],
+      ];
+      let current = '';
+      if (obj.userData && obj.userData.isCharacter && obj.userData.humanoidParams) {
+        current = obj.userData.humanoidParams.preset;
+      } else if (obj.material && obj.material.metalness != null && obj.material.metalness > 0.7) {
+        current = 'metal';
+      } else if (obj.material && obj.material.transmission > 0.5) {
+        current = 'glass';
+      } else {
+        current = 'cloth';
+      }
+      for (const [val, label] of presets) {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = label;
+        if (val === current) opt.selected = true;
+        sel.appendChild(opt);
+      }
+      sel.addEventListener('change', () => {
+        studio.applyMaterialPreset(obj, sel.value);
+        buildInspector();
+      });
+      return sel;
     });
+
+    if (obj.material.color) {
+      addField(body, 'Farbe', () => {
+        const inp = document.createElement('input');
+        inp.type = 'color';
+        inp.value = '#' + obj.material.color.getHexString();
+        inp.addEventListener('input', () => obj.material.color.set(inp.value));
+        inp.addEventListener('change', () => studio.saveState());
+        return inp;
+      });
+    }
     if ('metalness' in obj.material) {
       addField(body, 'Metallisch', () => {
         const inp = document.createElement('input');
@@ -207,6 +372,7 @@ function buildInspector() {
         inp.value = obj.material.metalness;
         inp.className = 'slider';
         inp.addEventListener('input', () => obj.material.metalness = parseFloat(inp.value));
+        inp.addEventListener('change', () => studio.saveState());
         return inp;
       });
     }
@@ -217,9 +383,21 @@ function buildInspector() {
         inp.value = obj.material.roughness;
         inp.className = 'slider';
         inp.addEventListener('input', () => obj.material.roughness = parseFloat(inp.value));
+        inp.addEventListener('change', () => studio.saveState());
         return inp;
       });
     }
+
+    addField(body, 'Glätten', () => {
+      const btn = document.createElement('button');
+      btn.className = 'btn';
+      btn.textContent = 'Normalen glätten';
+      btn.addEventListener('click', () => {
+        studio.smoothMesh(obj);
+        buildInspector();
+      });
+      return btn;
+    });
   }
 }
 
@@ -250,6 +428,7 @@ function addTriplet(parent, label, vec) {
     inp.value = vec[axis].toFixed(2);
     inp.addEventListener('change', () => {
       vec[axis] = parseFloat(inp.value) || 0;
+      studio.saveState();
     });
     row.appendChild(inp);
   }
@@ -260,6 +439,13 @@ function addTriplet(parent, label, vec) {
 function refreshAnimInfo() {
   $('anim-info').textContent =
     `${recorder.keyframeCount} Keyframe(s) · ${recorder.duration.toFixed(1)}s`;
+}
+
+function refreshAll() {
+  refreshObjectList();
+  buildInspector();
+  refreshCharacterPanel();
+  refreshAnimInfo();
 }
 
 boot();
