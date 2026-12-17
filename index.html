@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>TITAN 3D Studio</title>
-<link rel="stylesheet" href="css/studio.css?v=3">
+<link rel="stylesheet" href="css/studio.css?v=6">
 <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
   }
 }
 </script>
@@ -39,8 +39,14 @@
     <button data-mode="translate" class="seg-btn active">Move</button>
     <button data-mode="rotate" class="seg-btn">Rotate</button>
     <button data-mode="scale" class="seg-btn">Scale</button>
-    <button id="btn-center" class="btn" title="Kamera auf Gittermitte zurücksetzen">Ansicht</button>
-    <button id="btn-rest-pose" class="btn" title="Skelett in T-Pose zurücksetzen">T-Pose</button>
+    <select id="view-select" class="view-select">
+      <option value="iso">Ansicht: 3/4</option>
+      <option value="front">Front</option>
+      <option value="side">Seite</option>
+      <option value="back">Hinten</option>
+      <option value="top">Oben</option>
+    </select>
+    <button id="btn-rest-pose" class="btn">T-Pose</button>
     <div class="spacer"></div>
     <button id="btn-rig" class="btn-accent">Rig</button>
     <button id="btn-delete" class="btn-danger">Delete</button>
@@ -64,7 +70,7 @@
     </div>
 
     <div data-panel="character" class="panel">
-      <div id="char-empty" class="muted">Kein Charakter ausgewählt. Tippe oben auf „Charakter“, um einen zu erstellen.</div>
+      <div id="char-empty" class="muted">Kein Charakter ausgewählt. Tippe oben auf „Charakter“.</div>
       <div id="char-controls" class="hidden">
         <div class="char-row">
           <label class="field-label"><span>Größe</span><span><span id="val-height">1.80</span> m</span></label>
@@ -89,6 +95,21 @@
         <div class="char-row">
           <label class="field-label"><span>Körperbau</span><span id="val-thick">1.00</span></label>
           <input id="char-thick" type="range" min="0.7" max="1.5" step="0.05" value="1.0" class="slider">
+        </div>
+        <div class="char-row">
+          <label class="field-label"><span>Haare</span></label>
+          <div class="char-inline">
+            <select id="char-hair" class="select-input" style="flex:1;">
+              <option value="none">Keine</option>
+              <option value="short">Kurz</option>
+              <option value="long">Lang</option>
+            </select>
+            <input id="char-hair-color" type="color" class="color-input" value="#3a2818">
+          </div>
+        </div>
+        <div class="char-row">
+          <label class="field-label"><span>Augenfarbe</span></label>
+          <input id="char-eye-color" type="color" class="color-input" value="#1a1a1a">
         </div>
         <div class="char-row">
           <label class="field-label"><span>Material</span></label>
@@ -119,7 +140,13 @@
         <button id="anim-stop" class="btn">■ Stop</button>
         <button id="anim-clear" class="btn">Leeren</button>
       </div>
-      <div id="anim-info" class="muted">0 Keyframes · 0.0s</div>
+      <div class="anim-timeline">
+        <input id="anim-timeline" type="range" min="0" max="0" step="0.01" value="0" class="slider">
+        <div class="anim-time-label">
+          <span id="anim-current">0.00</span> / <span id="anim-total">0.00</span> s
+          · <span id="anim-info">0 Keyframes</span>
+        </div>
+      </div>
     </div>
   </section>
 </div>
@@ -129,18 +156,42 @@
     <h2>Willkommen im TITAN 3D Studio</h2>
     <ol>
       <li>Primitiv oder <b>Charakter</b> oben antippen</li>
-      <li>Objekt im Viewport antippen → Auswahl</li>
-      <li>Move / Rotate / Scale → transformieren</li>
-      <li>Charakter-Tab → Größe, Proportionen, Material</li>
+      <li>Charakter-Tab → Proportionen, Haare, Augen, Material</li>
+      <li>Ansicht-Auswahl → Front / Seite / Hinten / Oben</li>
       <li>Grüne Bone-Kugel antippen → Bone drehen (Skinning)</li>
-      <li>Animation-Tab → Keyframe setzen → Play</li>
-      <li>Export → .glb / .gltf mit Skelett & Animation</li>
+      <li>Animation-Tab → Keyframe → Play oder Timeline spulen</li>
+      <li>Export → .glb / .gltf mit Skelett, Gesicht &amp; Animation</li>
     </ol>
     <button id="welcome-close" class="btn-primary">Verstanden</button>
   </div>
 </div>
 
 <input type="file" id="file-input" accept=".glb,.gltf" hidden>
-<script type="module" src="js/main.js?v=3"></script>
+
+<div id="fatal-overlay" style="display:none;position:fixed;inset:0;background:rgba(10,10,14,0.97);color:#ff7777;padding:24px;font-family:monospace;font-size:13px;z-index:999;overflow:auto;">
+  <h2 style="color:#ff5555;margin-bottom:12px;">3D-Modul konnte nicht starten</h2>
+  <div id="fatal-msg"></div>
+</div>
+
+<script>
+  setTimeout(function () {
+    var vp = document.getElementById('viewport');
+    var hasCanvas = vp && vp.querySelector('canvas');
+    if (!hasCanvas) {
+      var ov = document.getElementById('fatal-overlay');
+      var msg = document.getElementById('fatal-msg');
+      ov.style.display = 'block';
+      msg.innerHTML =
+        '<p style="margin-bottom:12px;color:#eee">Die Oberfläche ist da, aber das 3D-Modul wurde nicht geladen:</p>' +
+        '<ol style="color:#eee;padding-left:20px;line-height:1.7">' +
+        '<li>Kein Internet / CDN blockiert: Teste <a style="color:#8ac8ff" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" target="_blank">diesen jsDelivr-Link</a>.</li>' +
+        '<li>Mindestens eine Datei in <code>js/</code> noch nicht auf v6 aktualisiert.</li>' +
+        '<li>Browser-Cache: Seite im Inkognito-Tab öffnen.</li>' +
+        '</ol>';
+    }
+  }, 4000);
+</script>
+
+<script type="module" src="js/main.js?v=6"></script>
 </body>
 </html>
