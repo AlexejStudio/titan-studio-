@@ -1,11 +1,12 @@
-import { Studio } from './Studio.js?v=3';
-import { AnimationRecorder, exportGLB, exportGLTF, importGLTF, downloadBlob } from './Features.js?v=3';
-import { DEFAULT_CHARACTER_PARAMS } from './Character.js?v=3';
+import { Studio } from './Studio.js?v=6';
+import { AnimationRecorder, exportGLB, exportGLTF, importGLTF, downloadBlob } from './Features.js?v=6';
+import { DEFAULT_CHARACTER_PARAMS } from './Character.js?v=6';
 
 const $ = (id) => document.getElementById(id);
 
 let studio = null;
 let recorder = null;
+let _timelineScrubbing = false;
 
 const charSliderDefs = {
   height: { input: 'char-height', label: 'val-height', fixed: 2 },
@@ -23,7 +24,6 @@ function boot() {
 
     studio.onSelectionChange = () => {
       refreshAll();
-      // Gizmo-Modus in der Leiste synchronisieren
       const mode = studio.transformControls.mode;
       document.querySelectorAll('.seg-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.mode === mode);
@@ -34,13 +34,24 @@ function boot() {
       refreshAll();
     };
 
+    // Timeline-Slider live mit Animation mitlaufen lassen
+    studio.onFrame = () => {
+      if (_timelineScrubbing) return;
+      const t = recorder.getCurrentTime();
+      const slider = $('anim-timeline');
+      if (slider) {
+        slider.value = t;
+        $('anim-current').textContent = t.toFixed(2);
+      }
+    };
+
     bindUI();
     refreshAll();
 
     const loaded = studio.tryLoadSavedScene();
     if (loaded) {
       refreshAll();
-    } else if (!localStorage.getItem('titan-studio-welcomed')) {
+    } else if (!localStorage.getItem('titan-studio-welcomed-v6')) {
       $('welcome').classList.remove('hidden');
     }
   } catch (err) {
@@ -61,7 +72,6 @@ function switchTab(name) {
 }
 
 function bindUI() {
-  // Primitive + Charakter
   document.querySelectorAll('.prim-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       if (btn.dataset.prim === 'character') {
@@ -74,7 +84,6 @@ function bindUI() {
     });
   });
 
-  // Transform-Modus
   document.querySelectorAll('.seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
@@ -83,7 +92,10 @@ function bindUI() {
     });
   });
 
-  $('btn-center').addEventListener('click', () => studio.resetCamera());
+  // Kamera-Ansichten
+  $('view-select').addEventListener('change', (e) => {
+    studio.setCameraView(e.target.value);
+  });
 
   $('btn-rest-pose').addEventListener('click', () => {
     recorder.stop(false);
@@ -117,7 +129,6 @@ function bindUI() {
     refreshAll();
   });
 
-  // Tabs
   document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => switchTab(tab.dataset.tab));
   });
@@ -133,6 +144,9 @@ function bindUI() {
       applyCharacterParams();
     });
   }
+  $('char-hair').addEventListener('change', () => applyCharacterParams());
+  $('char-hair-color').addEventListener('change', () => applyCharacterParams());
+  $('char-eye-color').addEventListener('change', () => applyCharacterParams());
   $('char-preset').addEventListener('change', () => applyCharacterParams());
   $('char-apply').addEventListener('click', () => applyCharacterParams());
   $('char-reset').addEventListener('click', () => {
@@ -187,6 +201,7 @@ function bindUI() {
   $('anim-stop').addEventListener('click', () => {
     recorder.stop();
     buildInspector();
+    refreshAnimInfo();
   });
   $('anim-clear').addEventListener('click', () => {
     if (!confirm('Alle Keyframes löschen?')) return;
@@ -194,10 +209,24 @@ function bindUI() {
     refreshAnimInfo();
   });
 
-  // Welcome
+  // Timeline-Slider
+  const timeline = $('anim-timeline');
+  timeline.addEventListener('input', () => {
+    _timelineScrubbing = true;
+    const t = parseFloat(timeline.value);
+    $('anim-current').textContent = t.toFixed(2);
+    recorder.scrubTo(t);
+  });
+  timeline.addEventListener('change', () => {
+    _timelineScrubbing = false;
+  });
+  timeline.addEventListener('pointerup', () => {
+    _timelineScrubbing = false;
+  });
+
   $('welcome-close').addEventListener('click', () => {
     $('welcome').classList.add('hidden');
-    localStorage.setItem('titan-studio-welcomed', '1');
+    localStorage.setItem('titan-studio-welcomed-v6', '1');
   });
 }
 
@@ -223,6 +252,9 @@ function setCharacterSliders(params) {
     inp.value = val;
     lab.textContent = parseFloat(val).toFixed(def.fixed);
   }
+  $('char-hair').value = params.hair || 'short';
+  $('char-hair-color').value = params.hairColor || '#3a2818';
+  $('char-eye-color').value = params.eyeColor || '#1a1a1a';
   $('char-preset').value = params.preset || 'skin';
 }
 
@@ -237,6 +269,9 @@ function applyCharacterParams() {
     headSize: parseFloat($('char-head').value),
     thickness: parseFloat($('char-thick').value),
     preset: $('char-preset').value,
+    hair: $('char-hair').value,
+    hairColor: $('char-hair-color').value,
+    eyeColor: $('char-eye-color').value,
   };
   studio.rebuildCharacter(char, params);
   refreshAll();
@@ -317,9 +352,7 @@ function buildInspector() {
   addTriplet(body, 'Rotation', obj.rotation);
   addTriplet(body, 'Scale', obj.scale);
 
-  // Material nur für Meshes (nicht für Bones)
   if (!obj.isBone && obj.material) {
-    // Preset-Auswahl
     addField(body, 'Material-Preset', () => {
       const sel = document.createElement('select');
       sel.className = 'select-input';
@@ -331,15 +364,13 @@ function buildInspector() {
         ['stone', 'Stein'],
         ['glass', 'Glas'],
       ];
-      let current = '';
+      let current = 'cloth';
       if (obj.userData && obj.userData.isCharacter && obj.userData.humanoidParams) {
         current = obj.userData.humanoidParams.preset;
       } else if (obj.material && obj.material.metalness != null && obj.material.metalness > 0.7) {
         current = 'metal';
       } else if (obj.material && obj.material.transmission > 0.5) {
         current = 'glass';
-      } else {
-        current = 'cloth';
       }
       for (const [val, label] of presets) {
         const opt = document.createElement('option');
@@ -437,8 +468,10 @@ function addTriplet(parent, label, vec) {
 }
 
 function refreshAnimInfo() {
-  $('anim-info').textContent =
-    `${recorder.keyframeCount} Keyframe(s) · ${recorder.duration.toFixed(1)}s`;
+  const timeline = $('anim-timeline');
+  timeline.max = Math.max(0, recorder.duration).toString();
+  $('anim-total').textContent = recorder.duration.toFixed(2);
+  $('anim-info').textContent = `${recorder.keyframeCount} Keyframe(s)`;
 }
 
 function refreshAll() {
