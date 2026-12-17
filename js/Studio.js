@@ -2,20 +2,20 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { rigMesh, addBoneHelper } from './Features.js?v=3';
+import { rigMesh, addBoneHelper } from './Features.js?v=6';
 import {
   buildHumanoid,
   createMaterialPreset,
   DEFAULT_CHARACTER_PARAMS,
-} from './Character.js?v=3';
+} from './Character.js?v=6';
 
 let _primCounter = 0;
+const STORAGE_KEY = 'titan-studio-scene-v6';
 
 export class Studio {
   constructor(viewportEl) {
     this.viewportEl = viewportEl;
 
-    // Renderer
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
@@ -25,37 +25,30 @@ export class Studio {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     viewportEl.appendChild(this.renderer.domElement);
 
-    // Scene
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x14161d);
     this.scene.fog = new THREE.Fog(0x14161d, 28, 90);
 
-    // Environment (IBL)
     this._setupEnvironment();
 
-    // Content group (exportable)
     this.content = new THREE.Group();
     this.content.name = 'TITAN_Content';
     this.scene.add(this.content);
 
-    // Statische Helfer (nicht exportiert)
     this.staticHelpers = new THREE.Group();
     this.staticHelpers.name = 'TITAN_StaticHelpers';
     this.scene.add(this.staticHelpers);
 
-    // Dynamische Bone-Helfer (nicht exportiert)
     this.helpers = new THREE.Group();
     this.helpers.name = 'TITAN_BoneHelpers';
     this.scene.add(this.helpers);
 
     this._setupLights();
 
-    // Camera
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.01, 500);
     this.camera.position.set(4, 3.5, 4);
     this.camera.lookAt(0, 0, 0);
 
-    // OrbitControls
     this.orbitControls = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbitControls.enableDamping = true;
     this.orbitControls.dampingFactor = 0.1;
@@ -65,7 +58,6 @@ export class Studio {
     this.orbitControls.maxPolarAngle = Math.PI * 0.495;
     this.orbitControls.update();
 
-    // TransformControls
     this.transformControls = new TransformControls(this.camera, this.renderer.domElement);
     this.transformControls.setSize(0.9);
     this.transformControls.addEventListener('dragging-changed', (e) => {
@@ -77,7 +69,6 @@ export class Studio {
     });
     this.staticHelpers.add(this.transformControls);
 
-    // Grid + Achsen + Schattenfänger
     const grid = new THREE.GridHelper(20, 20, 0x555566, 0x2a2a33);
     this.staticHelpers.add(grid);
 
@@ -93,7 +84,6 @@ export class Studio {
     shadowPlane.receiveShadow = true;
     this.staticHelpers.add(shadowPlane);
 
-    // State
     this.objects = [];
     this.selected = null;
     this.importedClips = [];
@@ -104,7 +94,6 @@ export class Studio {
     this._undoStack = [];
     this._restoring = false;
 
-    // Raycast
     this.raycaster = new THREE.Raycaster();
     this._pointerDownPos = null;
 
@@ -118,19 +107,22 @@ export class Studio {
   }
 
   _setupEnvironment() {
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envScene = new RoomEnvironment(this.renderer);
-    const envTex = pmrem.fromScene(envScene, 0.04).texture;
-    this.scene.environment = envTex;
-    if (envScene && envScene.dispose) envScene.dispose();
-    pmrem.dispose();
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new RoomEnvironment(this.renderer);
+      const envTex = pmrem.fromScene(envScene, 0.04).texture;
+      this.scene.environment = envTex;
+      if (envScene && envScene.dispose) envScene.dispose();
+      pmrem.dispose();
+    } catch (e) {
+      console.warn('Environment konnte nicht geladen werden:', e);
+    }
   }
 
   _setupLights() {
     const hemi = new THREE.HemisphereLight(0xbcd4f0, 0x2a2820, 0.55);
     this.scene.add(hemi);
 
-    // Key Light
     const dir = new THREE.DirectionalLight(0xffffff, 2.4);
     dir.position.set(6, 11, 7);
     dir.castShadow = true;
@@ -146,12 +138,10 @@ export class Studio {
     this.scene.add(dir);
     this.scene.add(dir.target);
 
-    // Rim Light
     const rim = new THREE.DirectionalLight(0x88bbff, 1.1);
     rim.position.set(-6, 6, -7);
     this.scene.add(rim);
 
-    // Warm Fill
     const point = new THREE.PointLight(0xffaa77, 18, 30, 2);
     point.position.set(-3, 2.5, 3);
     this.scene.add(point);
@@ -182,7 +172,6 @@ export class Studio {
     const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera({ x, y }, this.camera);
 
-    // 1) Bone helpers
     const boneHelpers = [];
     this.helpers.traverse((o) => {
       if (o.userData && o.userData.isBoneHelper) boneHelpers.push(o);
@@ -193,9 +182,16 @@ export class Studio {
       return;
     }
 
-    // 2) Content
     hits = this.raycaster.intersectObjects(this.content.children, true);
     for (const hit of hits) {
+      if (hit.object.userData && hit.object.userData.isFaceFeature) {
+        // Face feature → select the parent character
+        let cur = hit.object;
+        while (cur && !(cur.userData && cur.userData.isCharacter)) {
+          cur = cur.parent;
+        }
+        if (cur) { this.select(cur); return; }
+      }
       let target = hit.object;
       while (target.parent && target.parent !== this.content) {
         if (target.parent.isBone) { target = target.parent; break; }
@@ -225,9 +221,42 @@ export class Studio {
     this.transformControls.setMode(mode);
   }
 
-  resetCamera() {
-    this.camera.position.set(4, 3.5, 4);
-    this.orbitControls.target.set(0, 0, 0);
+  /**
+   * Setzt die Kamera auf eine Standard-Ansicht.
+   */
+  setCameraView(view = 'iso') {
+    const target = new THREE.Vector3(0, 0.9, 0);
+    if (this.selected) {
+      this.selected.getWorldPosition(target);
+      if (this.selected.userData && this.selected.userData.isCharacter) {
+        const params = this.selected.userData.humanoidParams || {};
+        const h = params.height || 1.8;
+        target.y += h * 0.5;
+      }
+    }
+
+    const distance = 4.5;
+    let offset;
+    switch (view) {
+      case 'front':
+        offset = new THREE.Vector3(0, 0, distance);
+        break;
+      case 'side':
+        offset = new THREE.Vector3(distance, 0, 0);
+        break;
+      case 'back':
+        offset = new THREE.Vector3(0, 0, -distance);
+        break;
+      case 'top':
+        offset = new THREE.Vector3(0.001, distance, 0.001);
+        break;
+      case 'iso':
+      default:
+        offset = new THREE.Vector3(distance * 0.8, distance * 0.7, distance * 0.8);
+    }
+
+    this.camera.position.copy(target).add(offset);
+    this.orbitControls.target.copy(target);
     this.orbitControls.update();
     this.resize();
   }
@@ -414,8 +443,6 @@ export class Studio {
     this.saveState();
   }
 
-  /* ---------- Speichern / Undo ---------- */
-
   serializeObject(obj) {
     const base = {
       name: obj.name,
@@ -459,7 +486,7 @@ export class Studio {
 
   serializeScene() {
     return {
-      version: 3,
+      version: 6,
       objects: this.objects.map((o) => this.serializeObject(o)),
     };
   }
@@ -467,15 +494,13 @@ export class Studio {
   saveState() {
     if (this._restoring) return;
     try {
-      localStorage.setItem('titan-studio-scene-v3', JSON.stringify(this.serializeScene()));
-    } catch (e) {
-      // Speicher voll / privater Modus -> ignorieren
-    }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.serializeScene()));
+    } catch (e) {}
   }
 
   tryLoadSavedScene() {
     try {
-      const raw = localStorage.getItem('titan-studio-scene-v3');
+      const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return false;
       const data = JSON.parse(raw);
       if (!data || !Array.isArray(data.objects) || data.objects.length === 0) return false;
@@ -491,7 +516,6 @@ export class Studio {
     this._restoring = true;
     this.select(null);
 
-    // Helpers + Content leeren
     while (this.helpers.children.length > 0) {
       this.helpers.remove(this.helpers.children[0]);
     }
@@ -548,7 +572,7 @@ export class Studio {
     try {
       this._undoStack.push(JSON.stringify(this.serializeScene()));
       if (this._undoStack.length > 20) this._undoStack.shift();
-    } catch (e) { /* ignore */ }
+    } catch (e) {}
   }
 
   undo() {
@@ -611,8 +635,7 @@ export class Studio {
       });
 
       this.renderer.render(this.scene, this.camera);
+      if (this.onFrame) this.onFrame(dt);
       requestAnimationFrame(loop);
     };
-    requestAnimationFrame(loop);
-  }
-                   }
+    requestAnimatio
