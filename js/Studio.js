@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { rigMesh } from './Features.js?v=2';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { rigMesh, addBoneHelper } from './Features.js?v=3';
+import {
+  buildHumanoid,
+  createMaterialPreset,
+  DEFAULT_CHARACTER_PARAMS,
+} from './Character.js?v=3';
 
 let _primCounter = 0;
 
@@ -15,33 +21,41 @@ export class Studio {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     viewportEl.appendChild(this.renderer.domElement);
 
     // Scene
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x1a1a22);
-    this.scene.fog = new THREE.Fog(0x1a1a22, 25, 80);
+    this.scene.background = new THREE.Color(0x14161d);
+    this.scene.fog = new THREE.Fog(0x14161d, 28, 90);
+
+    // Environment (IBL)
+    this._setupEnvironment();
 
     // Content group (exportable)
     this.content = new THREE.Group();
     this.content.name = 'TITAN_Content';
     this.scene.add(this.content);
 
-    // Helper group (not exported)
+    // Statische Helfer (nicht exportiert)
+    this.staticHelpers = new THREE.Group();
+    this.staticHelpers.name = 'TITAN_StaticHelpers';
+    this.scene.add(this.staticHelpers);
+
+    // Dynamische Bone-Helfer (nicht exportiert)
     this.helpers = new THREE.Group();
-    this.helpers.name = 'TITAN_Helpers';
+    this.helpers.name = 'TITAN_BoneHelpers';
     this.scene.add(this.helpers);
 
     this._setupLights();
 
-    // Camera — exakt auf Gittermitte ausgerichtet
+    // Camera
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.01, 500);
     this.camera.position.set(4, 3.5, 4);
     this.camera.lookAt(0, 0, 0);
 
-    // Orbit controls — Ziel = Gittermitte (0,0,0)
+    // OrbitControls
     this.orbitControls = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbitControls.enableDamping = true;
     this.orbitControls.dampingFactor = 0.1;
@@ -51,20 +65,33 @@ export class Studio {
     this.orbitControls.maxPolarAngle = Math.PI * 0.495;
     this.orbitControls.update();
 
-    // Transform gizmo
+    // TransformControls
     this.transformControls = new TransformControls(this.camera, this.renderer.domElement);
     this.transformControls.setSize(0.9);
     this.transformControls.addEventListener('dragging-changed', (e) => {
       this.orbitControls.enabled = !e.value;
+      if (!e.value) {
+        this.saveState();
+        if (this.onSceneChanged) this.onSceneChanged();
+      }
     });
-    this.helpers.add(this.transformControls);
+    this.staticHelpers.add(this.transformControls);
 
-    // Grid + Axes — Gitter liegt bei y = 0 und ist auf (0,0,0) zentriert
+    // Grid + Achsen + Schattenfänger
     const grid = new THREE.GridHelper(20, 20, 0x555566, 0x2a2a33);
-    grid.position.set(0, 0, 0);
-    this.helpers.add(grid);
+    this.staticHelpers.add(grid);
+
     const axes = new THREE.AxesHelper(1);
-    this.helpers.add(axes);
+    this.staticHelpers.add(axes);
+
+    const shadowPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(50, 50),
+      new THREE.ShadowMaterial({ opacity: 0.35 })
+    );
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.y = -0.002;
+    shadowPlane.receiveShadow = true;
+    this.staticHelpers.add(shadowPlane);
 
     // State
     this.objects = [];
@@ -72,6 +99,10 @@ export class Studio {
     this.importedClips = [];
     this.mixer = null;
     this.onSelectionChange = null;
+    this.onSceneChanged = null;
+
+    this._undoStack = [];
+    this._restoring = false;
 
     // Raycast
     this.raycaster = new THREE.Raycaster();
@@ -86,26 +117,43 @@ export class Studio {
     setTimeout(() => this.resize(), 300);
   }
 
+  _setupEnvironment() {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new RoomEnvironment(this.renderer);
+    const envTex = pmrem.fromScene(envScene, 0.04).texture;
+    this.scene.environment = envTex;
+    if (envScene && envScene.dispose) envScene.dispose();
+    pmrem.dispose();
+  }
+
   _setupLights() {
-    const hemi = new THREE.HemisphereLight(0x8899bb, 0x282820, 0.5);
+    const hemi = new THREE.HemisphereLight(0xbcd4f0, 0x2a2820, 0.55);
     this.scene.add(hemi);
 
-    const dir = new THREE.DirectionalLight(0xffffff, 2.0);
-    dir.position.set(5, 10, 7);
+    // Key Light
+    const dir = new THREE.DirectionalLight(0xffffff, 2.4);
+    dir.position.set(6, 11, 7);
     dir.castShadow = true;
     dir.shadow.mapSize.set(2048, 2048);
-    dir.shadow.camera.left = -10;
-    dir.shadow.camera.right = 10;
-    dir.shadow.camera.top = 10;
-    dir.shadow.camera.bottom = -10;
+    dir.shadow.camera.left = -12;
+    dir.shadow.camera.right = 12;
+    dir.shadow.camera.top = 12;
+    dir.shadow.camera.bottom = -12;
     dir.shadow.camera.near = 0.5;
-    dir.shadow.camera.far = 40;
+    dir.shadow.camera.far = 45;
     dir.shadow.bias = -0.0005;
+    dir.shadow.normalBias = 0.02;
     this.scene.add(dir);
     this.scene.add(dir.target);
 
-    const point = new THREE.PointLight(0xff9966, 18, 30, 2);
-    point.position.set(-3, 2, 2);
+    // Rim Light
+    const rim = new THREE.DirectionalLight(0x88bbff, 1.1);
+    rim.position.set(-6, 6, -7);
+    this.scene.add(rim);
+
+    // Warm Fill
+    const point = new THREE.PointLight(0xffaa77, 18, 30, 2);
+    point.position.set(-3, 2.5, 3);
     this.scene.add(point);
   }
 
@@ -134,6 +182,7 @@ export class Studio {
     const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera({ x, y }, this.camera);
 
+    // 1) Bone helpers
     const boneHelpers = [];
     this.helpers.traverse((o) => {
       if (o.userData && o.userData.isBoneHelper) boneHelpers.push(o);
@@ -144,6 +193,7 @@ export class Studio {
       return;
     }
 
+    // 2) Content
     hits = this.raycaster.intersectObjects(this.content.children, true);
     for (const hit of hits) {
       let target = hit.object;
@@ -183,6 +233,11 @@ export class Studio {
   }
 
   addPrimitive(type) {
+    if (type === 'character') {
+      this.addCharacter();
+      return null;
+    }
+    this.pushUndo();
     const geo = this._createGeometry(type);
     const mat = new THREE.MeshStandardMaterial({
       color: 0x99a0b0, metalness: 0.1, roughness: 0.6,
@@ -191,6 +246,7 @@ export class Studio {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.name = `${type}_${++_primCounter}`;
+    mesh.userData.primType = type;
 
     if (type === 'plane') {
       mesh.rotation.x = -Math.PI / 2;
@@ -204,29 +260,84 @@ export class Studio {
     this.content.add(mesh);
     this.objects.push(mesh);
     this.select(mesh);
+    this.saveState();
     return mesh;
+  }
+
+  addCharacter(params = null) {
+    this.pushUndo();
+    const existingCount = this.objects.filter(o => o.userData && o.userData.isCharacter).length;
+    const prefix = existingCount > 0 ? `C${existingCount + 1}` : '';
+    const char = buildHumanoid(params || DEFAULT_CHARACTER_PARAMS, prefix);
+    this.content.add(char);
+    this.objects.push(char);
+    this._addBoneHelpersFor(char);
+    this.select(char);
+    this.saveState();
+    return char;
+  }
+
+  rebuildCharacter(oldChar, newParams) {
+    if (!oldChar || !oldChar.userData || !oldChar.userData.isCharacter) return;
+    this.pushUndo();
+    const name = oldChar.name;
+    const pos = oldChar.position.clone();
+    const quat = oldChar.quaternion.clone();
+    const scale = oldChar.scale.clone();
+    const prefix = oldChar.userData.bonePrefix || '';
+
+    this._removeObject(oldChar);
+
+    const char = buildHumanoid(newParams, prefix);
+    char.name = name;
+    char.position.copy(pos);
+    char.quaternion.copy(quat);
+    char.scale.copy(scale);
+
+    this.content.add(char);
+    this.objects.push(char);
+    this._addBoneHelpersFor(char);
+    this.select(char);
+    this.saveState();
+    return char;
+  }
+
+  _addBoneHelpersFor(obj) {
+    if (obj.isSkinnedMesh && obj.skeleton) {
+      for (const bone of obj.skeleton.bones) {
+        if (!bone.userData.restPos) {
+          bone.userData.restPos = bone.position.clone();
+          bone.userData.restQuat = bone.quaternion.clone();
+          bone.userData.restScale = bone.scale.clone();
+        }
+        addBoneHelper(this, bone);
+      }
+    }
   }
 
   _createGeometry(type) {
     switch (type) {
-      case 'box': return new THREE.BoxGeometry(1, 1, 1);
-      case 'sphere': return new THREE.SphereGeometry(0.5, 32, 16);
-      case 'cylinder': return new THREE.CylinderGeometry(0.5, 0.5, 1, 32);
-      case 'cone': return new THREE.ConeGeometry(0.5, 1, 32);
-      case 'plane': return new THREE.PlaneGeometry(2, 2);
-      case 'torus': return new THREE.TorusGeometry(0.5, 0.2, 16, 32);
-      case 'capsule': return new THREE.CapsuleGeometry(0.3, 0.6, 8, 16);
-      default: return new THREE.BoxGeometry(1, 1, 1);
+      case 'box': return new THREE.BoxGeometry(1, 1, 1, 4, 4, 4);
+      case 'sphere': return new THREE.SphereGeometry(0.5, 32, 20);
+      case 'cylinder': return new THREE.CylinderGeometry(0.5, 0.5, 1, 32, 4);
+      case 'cone': return new THREE.ConeGeometry(0.5, 1, 32, 4);
+      case 'plane': return new THREE.PlaneGeometry(2, 2, 4, 4);
+      case 'torus': return new THREE.TorusGeometry(0.5, 0.2, 24, 48);
+      case 'capsule': return new THREE.CapsuleGeometry(0.3, 0.6, 8, 24);
+      default: return new THREE.BoxGeometry(1, 1, 1, 4, 4, 4);
     }
   }
 
   rigSelected(boneCount) {
     if (!this.selected || !this.selected.isMesh || this.selected.isSkinnedMesh) return;
+    this.pushUndo();
     rigMesh(this, this.selected, boneCount);
+    this.saveState();
   }
 
   deleteSelected() {
     if (!this.selected) return;
+    this.pushUndo();
     const obj = this.selected;
 
     if (obj.isBone) {
@@ -236,16 +347,18 @@ export class Studio {
       if (owner && owner.isSkinnedMesh) {
         this._removeObject(owner);
       }
+      this.saveState();
       return;
     }
 
     this._removeObject(obj);
+    this.saveState();
   }
 
   _removeObject(obj) {
     const helpersToRemove = [];
     this.helpers.traverse((h) => {
-      if (h.userData && h.userData.isBoneHelper && h.userData.bone) {
+      if (h.userData && (h.userData.isBoneHelper || h.userData.isBoneParentLine) && h.userData.bone) {
         let cur = h.userData.bone;
         let belongs = false;
         while (cur) {
@@ -255,7 +368,9 @@ export class Studio {
         if (belongs) helpersToRemove.push(h);
       }
     });
-    for (const h of helpersToRemove) h.parent.remove(h);
+    for (const h of helpersToRemove) {
+      if (h.parent) h.parent.remove(h);
+    }
 
     if (obj.parent) obj.parent.remove(obj);
     const idx = this.objects.indexOf(obj);
@@ -263,6 +378,188 @@ export class Studio {
 
     if (this.selected === obj || (this.selected && this.selected.isBone)) {
       this.select(null);
+    }
+  }
+
+  resetPose() {
+    this.content.traverse((o) => {
+      if (o.isBone && o.userData && o.userData.restPos) {
+        o.position.copy(o.userData.restPos);
+        o.quaternion.copy(o.userData.restQuat);
+        o.scale.copy(o.userData.restScale);
+      }
+    });
+    this.scene.updateMatrixWorld(true);
+  }
+
+  applyMaterialPreset(obj, preset) {
+    if (!obj || !obj.material) return;
+    this.pushUndo();
+    const mat = createMaterialPreset(preset);
+    obj.material = mat;
+    if (obj.userData && obj.userData.isCharacter && obj.userData.humanoidParams) {
+      obj.userData.humanoidParams.preset = preset;
+    }
+    this.saveState();
+  }
+
+  smoothMesh(obj) {
+    if (!obj || !obj.geometry) return;
+    this.pushUndo();
+    if (obj.material) {
+      obj.material.flatShading = false;
+      obj.material.needsUpdate = true;
+    }
+    obj.geometry.computeVertexNormals();
+    this.saveState();
+  }
+
+  /* ---------- Speichern / Undo ---------- */
+
+  serializeObject(obj) {
+    const base = {
+      name: obj.name,
+      position: obj.position.toArray(),
+      rotation: [obj.rotation.x, obj.rotation.y, obj.rotation.z],
+      scale: obj.scale.toArray(),
+    };
+
+    if (obj.userData && obj.userData.isCharacter) {
+      return {
+        ...base,
+        type: 'character',
+        params: { ...obj.userData.humanoidParams },
+        bonePrefix: obj.userData.bonePrefix || '',
+      };
+    }
+
+    const color = obj.material && obj.material.color
+      ? '#' + obj.material.color.getHexString()
+      : '#99a0b0';
+    const metalness = obj.material && 'metalness' in obj.material ? obj.material.metalness : 0.1;
+    const roughness = obj.material && 'roughness' in obj.material ? obj.material.roughness : 0.6;
+
+    if (obj.isSkinnedMesh && obj.userData && obj.userData.rigBoneCount) {
+      return {
+        ...base,
+        type: 'primitive',
+        prim: obj.userData.primType || 'box',
+        rigBones: obj.userData.rigBoneCount,
+        color, metalness, roughness,
+      };
+    }
+
+    return {
+      ...base,
+      type: 'primitive',
+      prim: (obj.userData && obj.userData.primType) || 'box',
+      color, metalness, roughness,
+    };
+  }
+
+  serializeScene() {
+    return {
+      version: 3,
+      objects: this.objects.map((o) => this.serializeObject(o)),
+    };
+  }
+
+  saveState() {
+    if (this._restoring) return;
+    try {
+      localStorage.setItem('titan-studio-scene-v3', JSON.stringify(this.serializeScene()));
+    } catch (e) {
+      // Speicher voll / privater Modus -> ignorieren
+    }
+  }
+
+  tryLoadSavedScene() {
+    try {
+      const raw = localStorage.getItem('titan-studio-scene-v3');
+      if (!raw) return false;
+      const data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.objects) || data.objects.length === 0) return false;
+      this._deserializeScene(data);
+      return true;
+    } catch (e) {
+      console.warn('Gespeicherte Szene konnte nicht geladen werden:', e);
+      return false;
+    }
+  }
+
+  _deserializeScene(data) {
+    this._restoring = true;
+    this.select(null);
+
+    // Helpers + Content leeren
+    while (this.helpers.children.length > 0) {
+      this.helpers.remove(this.helpers.children[0]);
+    }
+    while (this.content.children.length > 0) {
+      this.content.remove(this.content.children[0]);
+    }
+    this.objects = [];
+
+    for (const item of (data.objects || [])) {
+      if (item.type === 'character') {
+        const prefix = item.bonePrefix || '';
+        const char = buildHumanoid(item.params, prefix);
+        if (item.name) char.name = item.name;
+        if (item.position) char.position.fromArray(item.position);
+        if (item.rotation) char.rotation.set(item.rotation[0], item.rotation[1], item.rotation[2]);
+        if (item.scale) char.scale.fromArray(item.scale);
+        this.content.add(char);
+        this.objects.push(char);
+        this._addBoneHelpersFor(char);
+      } else if (item.type === 'primitive') {
+        const prim = item.prim || 'box';
+        const geo = this._createGeometry(prim);
+        const mat = new THREE.MeshStandardMaterial({
+          color: item.color || 0x99a0b0,
+          metalness: item.metalness != null ? item.metalness : 0.1,
+          roughness: item.roughness != null ? item.roughness : 0.6,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.name = item.name || `${prim}_${++_primCounter}`;
+        mesh.userData.primType = prim;
+        if (item.position) mesh.position.fromArray(item.position);
+        if (item.rotation) mesh.rotation.set(item.rotation[0], item.rotation[1], item.rotation[2]);
+        if (item.scale) mesh.scale.fromArray(item.scale);
+        this.content.add(mesh);
+        this.objects.push(mesh);
+
+        if (item.rigBones) {
+          rigMesh(this, mesh, item.rigBones, false);
+        }
+      }
+    }
+
+    this._restoring = false;
+    this.select(null);
+    this.saveState();
+    if (this.onSceneChanged) this.onSceneChanged();
+  }
+
+  pushUndo() {
+    if (this._restoring) return;
+    if (!this._undoStack) this._undoStack = [];
+    try {
+      this._undoStack.push(JSON.stringify(this.serializeScene()));
+      if (this._undoStack.length > 20) this._undoStack.shift();
+    } catch (e) { /* ignore */ }
+  }
+
+  undo() {
+    if (!this._undoStack || this._undoStack.length === 0) return false;
+    const raw = this._undoStack.pop();
+    try {
+      this._deserializeScene(JSON.parse(raw));
+      return true;
+    } catch (e) {
+      console.error('Undo fehlgeschlagen:', e);
+      return false;
     }
   }
 
@@ -280,7 +577,6 @@ export class Studio {
   resize() {
     const w = Math.max(1, this.viewportEl.clientWidth);
     const h = Math.max(1, this.viewportEl.clientHeight);
-    // WICHTIG: kein false mehr -> Three setzt CSS-Größe passend zur Pixeldichte
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -289,20 +585,34 @@ export class Studio {
   _startLoop() {
     const clock = new THREE.Clock();
     const tmpV = new THREE.Vector3();
+    const tmpP = new THREE.Vector3();
+
     const loop = () => {
       const dt = clock.getDelta();
       if (this.mixer) this.mixer.update(dt);
       this.orbitControls.update();
       this.scene.updateMatrixWorld(true);
+
       this.helpers.traverse((o) => {
         if (o.userData && o.userData.isBoneHelper && o.userData.bone) {
           o.userData.bone.getWorldPosition(tmpV);
           o.position.copy(tmpV);
+        } else if (o.userData && o.userData.isBoneParentLine && o.userData.bone) {
+          const b = o.userData.bone;
+          if (b.parent && b.parent.isBone) {
+            b.getWorldPosition(tmpV);
+            b.parent.getWorldPosition(tmpP);
+            const arr = o.geometry.attributes.position;
+            arr.setXYZ(0, tmpV.x, tmpV.y, tmpV.z);
+            arr.setXYZ(1, tmpP.x, tmpP.y, tmpP.z);
+            arr.needsUpdate = true;
+          }
         }
       });
+
       this.renderer.render(this.scene, this.camera);
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
   }
-}
+            }
