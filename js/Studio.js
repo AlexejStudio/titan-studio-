@@ -36,19 +36,20 @@ export class Studio {
 
     this._setupLights();
 
-    // Camera
+    // Camera — exakt auf Gittermitte ausgerichtet
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.01, 500);
-    this.camera.position.set(4, 3, 5);
-    this.camera.lookAt(0, 0.5, 0);
+    this.camera.position.set(4, 3.5, 4);
+    this.camera.lookAt(0, 0, 0);
 
-    // Orbit controls
+    // Orbit controls — Ziel = Gittermitte (0,0,0)
     this.orbitControls = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbitControls.enableDamping = true;
     this.orbitControls.dampingFactor = 0.1;
     this.orbitControls.minDistance = 0.5;
     this.orbitControls.maxDistance = 50;
-    this.orbitControls.target.set(0, 0.5, 0);
+    this.orbitControls.target.set(0, 0, 0);
     this.orbitControls.maxPolarAngle = Math.PI * 0.495;
+    this.orbitControls.update();
 
     // Transform gizmo
     this.transformControls = new TransformControls(this.camera, this.renderer.domElement);
@@ -58,14 +59,15 @@ export class Studio {
     });
     this.helpers.add(this.transformControls);
 
-    // Grid + Axes
+    // Grid + Axes — Gitter liegt bei y = 0 und ist auf (0,0,0) zentriert
     const grid = new THREE.GridHelper(20, 20, 0x555566, 0x2a2a33);
+    grid.position.set(0, 0, 0);
     this.helpers.add(grid);
     const axes = new THREE.AxesHelper(1);
     this.helpers.add(axes);
 
     // State
-    this.objects = []; // top-level content objects (mesh/skinnedMesh)
+    this.objects = [];
     this.selected = null;
     this.importedClips = [];
     this.mixer = null;
@@ -78,6 +80,11 @@ export class Studio {
     this._setupPointerEvents();
     this._setupResize();
     this._startLoop();
+
+    // Sicherstellen, dass nach dem ersten Layout (mobile Browser) korrekt geresized wird
+    requestAnimationFrame(() => this.resize());
+    setTimeout(() => this.resize(), 80);
+    setTimeout(() => this.resize(), 300);
   }
 
   _setupLights() {
@@ -116,7 +123,7 @@ export class Studio {
       const dy = e.clientY - this._pointerDownPos.y;
       const dist = Math.sqrt(dx * dx + dy * dy);
       this._pointerDownPos = null;
-      if (dist > 6) return; // drag
+      if (dist > 6) return; // war ein Drag (Kamera), kein Tap
       this._handleClick(e);
     });
     el.addEventListener('pointercancel', () => { this._pointerDownPos = null; });
@@ -128,7 +135,7 @@ export class Studio {
     const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera({ x, y }, this.camera);
 
-    // 1) Bone helpers first
+    // 1) Bone helpers zuerst
     const boneHelpers = [];
     this.helpers.traverse((o) => {
       if (o.userData && o.userData.isBoneHelper) boneHelpers.push(o);
@@ -143,7 +150,6 @@ export class Studio {
     hits = this.raycaster.intersectObjects(this.content.children, true);
     for (const hit of hits) {
       let target = hit.object;
-      // Walk up to a top-level content object or a bone
       while (target.parent && target.parent !== this.content) {
         if (target.parent.isBone) { target = target.parent; break; }
         target = target.parent;
@@ -172,6 +178,15 @@ export class Studio {
     this.transformControls.setMode(mode);
   }
 
+  /**
+   * Kamera exakt auf die Gittermitte (0,0,0) zurücksetzen.
+   */
+  resetCamera() {
+    this.camera.position.set(4, 3.5, 4);
+    this.orbitControls.target.set(0, 0, 0);
+    this.orbitControls.update();
+  }
+
   addPrimitive(type) {
     const geo = this._createGeometry(type);
     const mat = new THREE.MeshStandardMaterial({
@@ -181,7 +196,17 @@ export class Studio {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.name = `${type}_${++_primCounter}`;
-    mesh.position.y = 1;
+
+    // Sauber auf Gitterboden setzen (Mitte x/z = 0)
+    if (type === 'plane') {
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(0, 0.01, 0); // minimal über dem Gitter gegen Z-Fighting
+    } else {
+      geo.computeBoundingBox();
+      const h = geo.boundingBox.max.y - geo.boundingBox.min.y;
+      mesh.position.set(0, h / 2, 0);
+    }
+
     this.content.add(mesh);
     this.objects.push(mesh);
     this.select(mesh);
@@ -210,7 +235,6 @@ export class Studio {
     if (!this.selected) return;
     const obj = this.selected;
 
-    // If bone: delete the owning SkinnedMesh (whole rig)
     if (obj.isBone) {
       let root = obj;
       while (root.parent && root.parent.isBone) root = root.parent;
@@ -221,17 +245,10 @@ export class Studio {
       return;
     }
 
-    // If skinned mesh: also remove bone helpers
-    if (obj.isSkinnedMesh) {
-      this._removeObject(obj);
-      return;
-    }
-
     this._removeObject(obj);
   }
 
   _removeObject(obj) {
-    // Remove bone helpers whose bone belongs to this object's subtree
     const helpersToRemove = [];
     this.helpers.traverse((h) => {
       if (h.userData && h.userData.isBoneHelper && h.userData.bone) {
@@ -258,6 +275,7 @@ export class Studio {
   _setupResize() {
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
+    window.addEventListener('orientationchange', this._onResize);
     if (typeof ResizeObserver !== 'undefined') {
       this._ro = new ResizeObserver(() => this.resize());
       this._ro.observe(this.viewportEl);
@@ -281,7 +299,6 @@ export class Studio {
       if (this.mixer) this.mixer.update(dt);
       this.orbitControls.update();
       this.scene.updateMatrixWorld(true);
-      // Sync bone helpers with bone world positions
       this.helpers.traverse((o) => {
         if (o.userData && o.userData.isBoneHelper && o.userData.bone) {
           o.userData.bone.getWorldPosition(tmpV);
@@ -293,4 +310,4 @@ export class Studio {
     };
     requestAnimationFrame(loop);
   }
-}
+    }
