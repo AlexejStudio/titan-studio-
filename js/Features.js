@@ -5,17 +5,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 let _boneCounter = 0;
 
 /* =====================================================
-   RIGGING
+   RIGGING (einfache Kette für Primitiven)
    ===================================================== */
 
-export function rigMesh(studio, mesh, boneCount = 3) {
+export function rigMesh(studio, mesh, boneCount = 3, autoSelect = true) {
   const geometry = mesh.geometry.clone();
   geometry.computeBoundingBox();
   const bbox = geometry.boundingBox;
   const size = new THREE.Vector3();
   bbox.getSize(size);
 
-  // Longest axis determines bone direction
   let axisIdx = 1;
   let axis = 'y';
   if (size.x >= size.y && size.x >= size.z) { axisIdx = 0; axis = 'x'; }
@@ -29,7 +28,6 @@ export function rigMesh(studio, mesh, boneCount = 3) {
     return null;
   }
 
-  // Create bone chain
   const bones = [];
   const spacing = length / Math.max(boneCount - 1, 1);
   for (let i = 0; i < boneCount; i++) {
@@ -43,9 +41,11 @@ export function rigMesh(studio, mesh, boneCount = 3) {
       bones[i - 1].add(bone);
       bones.push(bone);
     }
+    bone.userData.restPos = bone.position.clone();
+    bone.userData.restQuat = bone.quaternion.clone();
+    bone.userData.restScale = bone.scale.clone();
   }
 
-  // Assign weights to vertices
   const posAttr = geometry.attributes.position;
   const skinIndexArr = new Uint16Array(posAttr.count * 4);
   const skinWeightArr = new Float32Array(posAttr.count * 4);
@@ -54,7 +54,7 @@ export function rigMesh(studio, mesh, boneCount = 3) {
 
   for (let i = 0; i < posAttr.count; i++) {
     const val = array[i * stride + axisIdx];
-    const t = ((val - minV) / length) * (boneCount - 1); // 0..boneCount-1
+    const t = ((val - minV) / length) * (boneCount - 1);
     const clampedT = Math.max(0, Math.min(t, boneCount - 1));
     const bA = Math.min(Math.floor(clampedT), boneCount - 1);
     const bB = Math.min(bA + 1, boneCount - 1);
@@ -79,7 +79,6 @@ export function rigMesh(studio, mesh, boneCount = 3) {
   geometry.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndexArr, 4));
   geometry.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeightArr, 4));
 
-  // Skeleton + SkinnedMesh
   const skeleton = new THREE.Skeleton(bones);
   const skinnedMesh = new THREE.SkinnedMesh(geometry, mesh.material);
   skinnedMesh.name = mesh.name + '_rigged';
@@ -88,40 +87,38 @@ export function rigMesh(studio, mesh, boneCount = 3) {
   skinnedMesh.scale.copy(mesh.scale);
   skinnedMesh.castShadow = true;
   skinnedMesh.receiveShadow = true;
+  skinnedMesh.frustumCulled = false;
+  skinnedMesh.userData.rigBoneCount = boneCount;
+  if (mesh.userData && mesh.userData.primType) {
+    skinnedMesh.userData.primType = mesh.userData.primType;
+  }
 
   skinnedMesh.add(bones[0]);
 
-  // Replace original in content
   const parent = mesh.parent;
   if (!parent) { console.warn('Mesh hat keinen Parent'); return null; }
   parent.add(skinnedMesh);
   parent.remove(mesh);
 
-  // Ensure matrices are up to date before bind
   studio.scene.updateMatrixWorld(true);
-
-  // Bind skeleton (captures bind pose + inverse matrices)
   skinnedMesh.bind(skeleton);
 
-  // Update object list
   const idx = studio.objects.indexOf(mesh);
   if (idx >= 0) studio.objects[idx] = skinnedMesh;
 
-  // Create bone helpers (in helper group so they don't export)
   for (const bone of bones) {
     addBoneHelper(studio, bone);
   }
 
-  // Select root bone
-  studio.select(bones[0]);
+  if (autoSelect) studio.select(bones[0]);
 
   return { skinnedMesh, bones, skeleton };
 }
 
-function addBoneHelper(studio, bone) {
-  const geo = new THREE.SphereGeometry(0.08, 8, 6);
+export function addBoneHelper(studio, bone) {
+  const geo = new THREE.SphereGeometry(0.065, 10, 8);
   const mat = new THREE.MeshBasicMaterial({
-    color: 0x00ff00,
+    color: 0x00ff66,
     depthTest: false,
     transparent: true,
     opacity: 0.95,
@@ -131,6 +128,26 @@ function addBoneHelper(studio, bone) {
   helper.userData.bone = bone;
   helper.renderOrder = 999;
   studio.helpers.add(helper);
+
+  if (bone.parent && bone.parent.isBone) {
+    const lineGeo = new THREE.BufferGeometry();
+    const arr = new Float32Array(6);
+    lineGeo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    const lineMat = new THREE.LineBasicMaterial({
+      color: 0x00cc66,
+      depthTest: false,
+      transparent: true,
+      opacity: 0.75,
+    });
+    const line = new THREE.Line(lineGeo, lineMat);
+    line.frustumCulled = false;
+    line.renderOrder = 998;
+    line.userData.isBoneParentLine = true;
+    line.userData.bone = bone;
+    studio.helpers.add(line);
+    helper.userData.parentLine = line;
+  }
+
   return helper;
 }
 
@@ -141,7 +158,7 @@ function addBoneHelper(studio, bone) {
 export class AnimationRecorder {
   constructor(studio) {
     this.studio = studio;
-    this.keyframes = []; // { time, name, position, quaternion, scale }
+    this.keyframes = [];
     this.currentTime = 0;
     this.duration = 0;
     this.clip = null;
@@ -166,7 +183,6 @@ export class AnimationRecorder {
     const objects = this._collectAnimatable();
     if (objects.length === 0) return 0;
 
-    // Save initial pose on first keyframe
     if (!this._initialTransforms) {
       this._initialTransforms = new Map();
       for (const obj of objects) {
@@ -319,13 +335,17 @@ export function importGLTF(studio, file) {
 
             studio.content.add(loadedScene);
 
-            // Register all meshes as top-level objects
             loadedScene.traverse((obj) => {
               if (obj.isSkinnedMesh) {
+                obj.frustumCulled = false;
                 studio.objects.push(obj);
-                // Create helpers for imported bones
                 if (obj.skeleton) {
                   for (const bone of obj.skeleton.bones) {
+                    if (bone.userData && !bone.userData.restPos) {
+                      bone.userData.restPos = bone.position.clone();
+                      bone.userData.restQuat = bone.quaternion.clone();
+                      bone.userData.restScale = bone.scale.clone();
+                    }
                     addBoneHelper(studio, bone);
                   }
                 }
@@ -334,7 +354,6 @@ export function importGLTF(studio, file) {
               }
             });
 
-            // Preserve imported animations for re-export
             if (gltf.animations && gltf.animations.length > 0) {
               studio.importedClips = studio.importedClips || [];
               studio.importedClips.push(...gltf.animations);
@@ -365,4 +384,4 @@ export function downloadBlob(data, filename, mimeType = 'application/octet-strea
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   }, 100);
-      }
+}
