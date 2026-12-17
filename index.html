@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>TITAN 3D Studio</title>
-<link rel="stylesheet" href="css/studio.css">
+<link rel="stylesheet" href="css/studio.css?v=3">
 <script type="importmap">
 {
   "imports": {
@@ -19,6 +19,7 @@
   <header id="topbar">
     <div class="brand">◆ TITAN STUDIO</div>
     <div class="spacer"></div>
+    <button id="btn-undo" class="btn">Undo</button>
     <button id="btn-export" class="btn">Export</button>
     <button id="btn-import" class="btn">Import</button>
   </header>
@@ -31,6 +32,7 @@
     <button data-prim="plane" class="prim-btn">Plane</button>
     <button data-prim="torus" class="prim-btn">Torus</button>
     <button data-prim="capsule" class="prim-btn">Capsule</button>
+    <button data-prim="character" class="prim-btn prim-char">Charakter</button>
   </div>
 
   <div id="transform-bar">
@@ -38,6 +40,7 @@
     <button data-mode="rotate" class="seg-btn">Rotate</button>
     <button data-mode="scale" class="seg-btn">Scale</button>
     <button id="btn-center" class="btn" title="Kamera auf Gittermitte zurücksetzen">Ansicht</button>
+    <button id="btn-rest-pose" class="btn" title="Skelett in T-Pose zurücksetzen">T-Pose</button>
     <div class="spacer"></div>
     <button id="btn-rig" class="btn-accent">Rig</button>
     <button id="btn-delete" class="btn-danger">Delete</button>
@@ -50,17 +53,65 @@
 
   <nav id="tabs">
     <button data-tab="objects" class="tab active">Objekte</button>
+    <button data-tab="character" class="tab">Charakter</button>
     <button data-tab="inspector" class="tab">Inspektor</button>
     <button data-tab="animation" class="tab">Animation</button>
   </nav>
 
   <section id="panels">
     <div data-panel="objects" class="panel active">
-      <ul id="object-list"><li class="muted">Noch keine Objekte. Tippe oben ein Primitiv an.</li></ul>
+      <ul id="object-list"><li class="muted">Noch keine Objekte. Tippe oben ein Primitiv oder „Charakter“ an.</li></ul>
     </div>
+
+    <div data-panel="character" class="panel">
+      <div id="char-empty" class="muted">Kein Charakter ausgewählt. Tippe oben auf „Charakter“, um einen zu erstellen.</div>
+      <div id="char-controls" class="hidden">
+        <div class="char-row">
+          <label class="field-label"><span>Größe</span><span><span id="val-height">1.80</span> m</span></label>
+          <input id="char-height" type="range" min="1.2" max="2.4" step="0.05" value="1.8" class="slider">
+        </div>
+        <div class="char-row">
+          <label class="field-label"><span>Schulterbreite</span><span id="val-shoulder">1.00</span></label>
+          <input id="char-shoulder" type="range" min="0.7" max="1.5" step="0.05" value="1.0" class="slider">
+        </div>
+        <div class="char-row">
+          <label class="field-label"><span>Armlänge</span><span id="val-arm">1.00</span></label>
+          <input id="char-arm" type="range" min="0.7" max="1.5" step="0.05" value="1.0" class="slider">
+        </div>
+        <div class="char-row">
+          <label class="field-label"><span>Beinlänge</span><span id="val-leg">1.00</span></label>
+          <input id="char-leg" type="range" min="0.7" max="1.5" step="0.05" value="1.0" class="slider">
+        </div>
+        <div class="char-row">
+          <label class="field-label"><span>Kopfgröße</span><span id="val-head">1.00</span></label>
+          <input id="char-head" type="range" min="0.7" max="1.5" step="0.05" value="1.0" class="slider">
+        </div>
+        <div class="char-row">
+          <label class="field-label"><span>Körperbau</span><span id="val-thick">1.00</span></label>
+          <input id="char-thick" type="range" min="0.7" max="1.5" step="0.05" value="1.0" class="slider">
+        </div>
+        <div class="char-row">
+          <label class="field-label"><span>Material</span></label>
+          <select id="char-preset" class="select-input">
+            <option value="skin">Haut</option>
+            <option value="cloth">Stoff / Rüstung</option>
+            <option value="metal">Metall</option>
+            <option value="plastic">Kunststoff</option>
+            <option value="stone">Stein</option>
+            <option value="glass">Glas</option>
+          </select>
+        </div>
+        <div class="char-actions">
+          <button id="char-apply" class="btn btn-primary">Anwenden</button>
+          <button id="char-reset" class="btn">Standard</button>
+        </div>
+      </div>
+    </div>
+
     <div data-panel="inspector" class="panel">
       <div id="inspector-body"><p class="muted">Kein Objekt ausgewählt</p></div>
     </div>
+
     <div data-panel="animation" class="panel">
       <div class="anim-bar">
         <button id="anim-key" class="btn">● Keyframe</button>
@@ -77,19 +128,19 @@
   <div class="welcome-box">
     <h2>Willkommen im TITAN 3D Studio</h2>
     <ol>
-      <li>Primitiv oben antippen → Objekt erscheint in der Szene</li>
+      <li>Primitiv oder <b>Charakter</b> oben antippen</li>
       <li>Objekt im Viewport antippen → Auswahl</li>
-      <li>Move / Rotate / Scale → Objekt transformieren</li>
-      <li>Rig → erzeugt automatisch eine Knochen-Kette am Mesh</li>
-      <li>Bone (grüne Kugel) antippen → mit Rotate verformen</li>
-      <li>Im Animation-Tab: Keyframe setzen → Pose merken</li>
-      <li>Play → Animation läuft. Export → .glb / .gltf speichern</li>
+      <li>Move / Rotate / Scale → transformieren</li>
+      <li>Charakter-Tab → Größe, Proportionen, Material</li>
+      <li>Grüne Bone-Kugel antippen → Bone drehen (Skinning)</li>
+      <li>Animation-Tab → Keyframe setzen → Play</li>
+      <li>Export → .glb / .gltf mit Skelett & Animation</li>
     </ol>
     <button id="welcome-close" class="btn-primary">Verstanden</button>
   </div>
 </div>
 
 <input type="file" id="file-input" accept=".glb,.gltf" hidden>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=3"></script>
 </body>
-</html>
+            </html>
