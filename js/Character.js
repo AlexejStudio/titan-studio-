@@ -249,4 +249,133 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
 
     addGeo(
       new THREE.BoxGeometry(0.085 * s * th, 0.065 * s, 0.20 * s),
-      new THREE.Vector3(sign * hipWidth, 
+      new THREE.Vector3(sign * hipWidth, 0.0325 * s, 0.045 * s)
+    );
+  }
+
+  let merged;
+  try {
+    merged = mergeGeometries(geos, false);
+  } catch (e) {
+    // Fallback: einzeln nicht möglich -> Fehler weiterwerfen
+    throw new Error('Charakter-Geometrie konnte nicht zusammengeführt werden: ' + e.message);
+  }
+  if (!merged) throw new Error('Charakter-Geometrie konnte nicht zusammengeführt werden.');
+  for (const g of geos) g.dispose();
+
+  // --- Automatische Knochengewichte (Distanz zu Knochensegmenten) ---
+  const segments = order.map(([name], index) => {
+    const a = W[name].clone();
+    const b = Tails[name].clone();
+    const ab = b.clone().sub(a);
+    return { index, a, ab, abLenSq: Math.max(ab.lengthSq(), 1e-8) };
+  });
+
+  const posAttr = merged.getAttribute('position');
+  const vCount = posAttr.count;
+  const skinIndices = new Uint16Array(vCount * 4);
+  const skinWeights = new Float32Array(vCount * 4);
+  const eps = 0.0005;
+
+  for (let v = 0; v < vCount; v++) {
+    const px = posAttr.getX(v);
+    const py = posAttr.getY(v);
+    const pz = posAttr.getZ(v);
+
+    let w0 = 0, w1 = 0, w2 = 0, w3 = 0;
+    let i0 = 0, i1 = 0, i2 = 0, i3 = 0;
+
+    for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+      const seg = segments[sIdx];
+      const apx = px - seg.a.x;
+      const apy = py - seg.a.y;
+      const apz = pz - seg.a.z;
+
+      let t = (apx * seg.ab.x + apy * seg.ab.y + apz * seg.ab.z) / seg.abLenSq;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+
+      const cx = seg.a.x + seg.ab.x * t;
+      const cy = seg.a.y + seg.ab.y * t;
+      const cz = seg.a.z + seg.ab.z * t;
+
+      const dx = px - cx;
+      const dy = py - cy;
+      const dz = pz - cz;
+      const d2 = dx * dx + dy * dy + dz * dz + eps;
+      const w = 1 / (d2 * d2);
+
+      if (w > w0) {
+        w3 = w2; i3 = i2;
+        w2 = w1; i2 = i1;
+        w1 = w0; i1 = i0;
+        w0 = w; i0 = sIdx;
+      } else if (w > w1) {
+        w3 = w2; i3 = i2;
+        w2 = w1; i2 = i1;
+        w1 = w; i1 = sIdx;
+      } else if (w > w2) {
+        w3 = w2; i3 = i2;
+        w2 = w; i2 = sIdx;
+      } else if (w > w3) {
+        w3 = w; i3 = sIdx;
+      }
+    }
+
+    const sum = w0 + w1 + w2 + w3 || 1;
+    const o = v * 4;
+    skinIndices[o] = i0;
+    skinIndices[o + 1] = i1;
+    skinIndices[o + 2] = i2;
+    skinIndices[o + 3] = i3;
+    skinWeights[o] = w0 / sum;
+    skinWeights[o + 1] = w1 / sum;
+    skinWeights[o + 2] = w2 / sum;
+    skinWeights[o + 3] = w3 / sum;
+  }
+
+  merged.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndices, 4));
+  merged.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeights, 4));
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+
+  // --- Knochen-Hierarchie ---
+  const bones = [];
+  const bonesByName = {};
+
+  for (const [name, parentName] of order) {
+    const bone = new THREE.Bone();
+    bone.name = namePrefix ? `${namePrefix}_${name}` : name;
+
+    if (parentName) {
+      bone.position.copy(W[name]).sub(W[parentName]);
+      bonesByName[parentName].add(bone);
+    } else {
+      bone.position.copy(W[name]);
+    }
+
+    bone.userData.restPos = bone.position.clone();
+    bone.userData.restQuat = bone.quaternion.clone();
+    bone.userData.restScale = bone.scale.clone();
+
+    bonesByName[name] = bone;
+    bones.push(bone);
+  }
+
+  const material = createMaterialPreset(p.preset);
+  const skinnedMesh = new THREE.SkinnedMesh(merged, material);
+  skinnedMesh.name = `Character_${++_charCounter}`;
+  skinnedMesh.castShadow = true;
+  skinnedMesh.receiveShadow = true;
+  skinnedMesh.frustumCulled = false;
+  skinnedMesh.userData.isCharacter = true;
+  skinnedMesh.userData.humanoidParams = { ...p };
+  skinnedMesh.userData.bonePrefix = namePrefix;
+
+  skinnedMesh.add(bones[0]);
+  skinnedMesh.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(bones);
+  skinnedMesh.bind(skeleton);
+
+  return skinnedMesh;
+    }
