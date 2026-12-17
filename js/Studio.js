@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { rigMesh } from './Features.js';
+import { rigMesh } from './Features.js?v=2';
 
 let _primCounter = 0;
 
@@ -81,7 +81,6 @@ export class Studio {
     this._setupResize();
     this._startLoop();
 
-    // Sicherstellen, dass nach dem ersten Layout (mobile Browser) korrekt geresized wird
     requestAnimationFrame(() => this.resize());
     setTimeout(() => this.resize(), 80);
     setTimeout(() => this.resize(), 300);
@@ -123,7 +122,7 @@ export class Studio {
       const dy = e.clientY - this._pointerDownPos.y;
       const dist = Math.sqrt(dx * dx + dy * dy);
       this._pointerDownPos = null;
-      if (dist > 6) return; // war ein Drag (Kamera), kein Tap
+      if (dist > 6) return;
       this._handleClick(e);
     });
     el.addEventListener('pointercancel', () => { this._pointerDownPos = null; });
@@ -135,7 +134,6 @@ export class Studio {
     const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera({ x, y }, this.camera);
 
-    // 1) Bone helpers zuerst
     const boneHelpers = [];
     this.helpers.traverse((o) => {
       if (o.userData && o.userData.isBoneHelper) boneHelpers.push(o);
@@ -146,7 +144,6 @@ export class Studio {
       return;
     }
 
-    // 2) Content meshes
     hits = this.raycaster.intersectObjects(this.content.children, true);
     for (const hit of hits) {
       let target = hit.object;
@@ -178,13 +175,11 @@ export class Studio {
     this.transformControls.setMode(mode);
   }
 
-  /**
-   * Kamera exakt auf die Gittermitte (0,0,0) zurücksetzen.
-   */
   resetCamera() {
     this.camera.position.set(4, 3.5, 4);
     this.orbitControls.target.set(0, 0, 0);
     this.orbitControls.update();
+    this.resize();
   }
 
   addPrimitive(type) {
@@ -197,10 +192,9 @@ export class Studio {
     mesh.receiveShadow = true;
     mesh.name = `${type}_${++_primCounter}`;
 
-    // Sauber auf Gitterboden setzen (Mitte x/z = 0)
     if (type === 'plane') {
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(0, 0.01, 0); // minimal über dem Gitter gegen Z-Fighting
+      mesh.position.set(0, 0.01, 0);
     } else {
       geo.computeBoundingBox();
       const h = geo.boundingBox.max.y - geo.boundingBox.min.y;
@@ -286,7 +280,8 @@ export class Studio {
   resize() {
     const w = Math.max(1, this.viewportEl.clientWidth);
     const h = Math.max(1, this.viewportEl.clientHeight);
-    this.renderer.setSize(w, h, false);
+    // WICHTIG: kein false mehr -> Three setzt CSS-Größe passend zur Pixeldichte
+    this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -310,4 +305,4 @@ export class Studio {
     };
     requestAnimationFrame(loop);
   }
-    }
+}
