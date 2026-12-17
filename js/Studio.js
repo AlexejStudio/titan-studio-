@@ -615,4 +615,4 @@ export class Studio {
     };
     requestAnimationFrame(loop);
   }
-            }
+                   }
