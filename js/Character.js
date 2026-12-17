@@ -144,7 +144,7 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
     L_Foot: new THREE.Vector3(W.L_Foot.x, W.L_Foot.y, 0.14 * s),
     R_UpperLeg: W.R_LowerLeg,
     R_LowerLeg: W.R_Foot,
-    R_Foot: new THREE.Vector3(W.R.Foot.x, W.R_Foot.y, 0.14 * s),
+    R_Foot: new THREE.Vector3(W.R_Foot.x, W.R_Foot.y, 0.14 * s),
   };
 
   const order = [
@@ -447,4 +447,4 @@ export function buildHumanoid(paramsInput = {}, namePrefix = '') {
   skinnedMesh.bind(skeleton);
 
   return skinnedMesh;
-      }
+}
