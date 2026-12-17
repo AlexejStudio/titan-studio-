@@ -149,4 +149,252 @@ export class AnimationRecorder {
     this._initialTransforms = null;
     this._playing = false;
     this._currentScrubTime = 0;
-    this.onTick
+    this.onTick = null;
+  }
+
+  get keyframeCount() {
+    if (this.keyframes.length === 0) return 0;
+    return new Set(this.keyframes.map(k => k.time)).size;
+  }
+
+  _collectAnimatable() {
+    const list = [];
+    this.studio.content.traverse((obj) => {
+      if (obj.userData && obj.userData.isFaceFeature) return;
+      if ((obj.isMesh || obj.isBone) && obj.name) list.push(obj);
+    });
+    return list;
+  }
+
+  recordKeyframe() {
+    const objects = this._collectAnimatable();
+    if (objects.length === 0) return 0;
+
+    if (!this._initialTransforms) {
+      this._initialTransforms = new Map();
+      for (const obj of objects) {
+        this._initialTransforms.set(obj.uuid, {
+          position: obj.position.clone(),
+          quaternion: obj.quaternion.clone(),
+          scale: obj.scale.clone(),
+        });
+      }
+    }
+
+    for (const obj of objects) {
+      this.keyframes.push({
+        time: this.currentTime,
+        name: obj.name,
+        position: obj.position.toArray(),
+        quaternion: obj.quaternion.toArray(),
+        scale: obj.scale.toArray(),
+      });
+    }
+
+    this.currentTime += 1.0;
+    this.duration = this.currentTime;
+    return objects.length;
+  }
+
+  buildClip() {
+    if (this.keyframes.length === 0) return null;
+
+    const byName = new Map();
+    for (const kf of this.keyframes) {
+      if (!byName.has(kf.name)) byName.set(kf.name, []);
+      byName.get(kf.name).push(kf);
+    }
+
+    const tracks = [];
+    for (const [name, kfs] of byName) {
+      kfs.sort((a, b) => a.time - b.time);
+      const times = [];
+      const posValues = [];
+      const quatValues = [];
+      const scaleValues = [];
+      for (const k of kfs) {
+        times.push(k.time);
+        posValues.push(...k.position);
+        quatValues.push(...k.quaternion);
+        scaleValues.push(...k.scale);
+      }
+      tracks.push(new THREE.VectorKeyframeTrack(`${name}.position`, times, posValues));
+      tracks.push(new THREE.QuaternionKeyframeTrack(`${name}.quaternion`, times, quatValues));
+      tracks.push(new THREE.VectorKeyframeTrack(`${name}.scale`, times, scaleValues));
+    }
+
+    return new THREE.AnimationClip('TITANAnimation', this.duration, tracks);
+  }
+
+  play() {
+    const clip = this.buildClip();
+    if (!clip) return false;
+
+    this.stop(false);
+    this.clip = clip;
+    this.studio.mixer = new THREE.AnimationMixer(this.studio.scene);
+    const action = this.studio.mixer.clipAction(clip);
+    action.loop = THREE.LoopRepeat;
+    action.play();
+    this._playing = true;
+    return true;
+  }
+
+  stop(resetPose = true) {
+    if (this.studio.mixer) {
+      this.studio.mixer.stopAllAction();
+      this.studio.mixer = null;
+    }
+    this._playing = false;
+    if (resetPose && this._initialTransforms) {
+      this.studio.content.traverse((obj) => {
+        const t = this._initialTransforms.get(obj.uuid);
+        if (t) {
+          obj.position.copy(t.position);
+          obj.quaternion.copy(t.quaternion);
+          obj.scale.copy(t.scale);
+        }
+      });
+    }
+    this._currentScrubTime = 0;
+  }
+
+  /**
+   * Spult die Animation auf eine bestimmte Zeit (in Sekunden) und zeigt die Pose.
+   */
+  scrubTo(time) {
+    const clip = this.buildClip();
+    if (!clip) return false;
+
+    this._playing = false;
+    if (this.studio.mixer) {
+      this.studio.mixer.stopAllAction();
+    }
+    this.clip = clip;
+    this.studio.mixer = new THREE.AnimationMixer(this.studio.scene);
+    const action = this.studio.mixer.clipAction(clip);
+    action.loop = THREE.LoopOnce;
+    action.clampWhenFinished = true;
+    action.play();
+    action.time = Math.max(0, Math.min(time, this.duration));
+    this.studio.mixer.update(0);
+    this._currentScrubTime = time;
+    return true;
+  }
+
+  /**
+   * Wird von der Render-Schleife aufgerufen, um den Slider zu aktualisieren.
+   */
+  getCurrentTime() {
+    if (this._playing && this.clip) {
+      const t = this.studio.mixer ? this.studio.mixer.time : 0;
+      return t % this.duration;
+    }
+    return this._currentScrubTime;
+  }
+
+  clear() {
+    this.stop(true);
+    this.keyframes = [];
+    this.currentTime = 0;
+    this.duration = 0;
+    this.clip = null;
+    this._initialTransforms = null;
+    this._currentScrubTime = 0;
+  }
+}
+
+export async function exportGLB(studio, animations = []) {
+  const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+  return new Promise((resolve, reject) => {
+    const exporter = new GLTFExporter();
+    studio.transformControls.detach();
+    exporter.parse(
+      studio.content,
+      (result) => resolve(result),
+      (error) => reject(error),
+      { binary: true, animations: animations.length > 0 ? animations : undefined }
+    );
+  });
+}
+
+export async function exportGLTF(studio, animations = []) {
+  const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+  return new Promise((resolve, reject) => {
+    const exporter = new GLTFExporter();
+    studio.transformControls.detach();
+    exporter.parse(
+      studio.content,
+      (result) => resolve(result),
+      (error) => reject(error),
+      { binary: false, animations: animations.length > 0 ? animations : undefined, prettyPrint: false }
+    );
+  });
+}
+
+export async function importGLTF(studio, file) {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const loader = new GLTFLoader();
+      loader.parse(
+        e.target.result,
+        '',
+        (gltf) => {
+          try {
+            const loadedScene = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+            if (!loadedScene) { reject(new Error('Keine Szene in Datei')); return; }
+
+            studio.content.add(loadedScene);
+
+            loadedScene.traverse((obj) => {
+              if (obj.isSkinnedMesh) {
+                obj.frustumCulled = false;
+                studio.objects.push(obj);
+                if (obj.skeleton) {
+                  for (const bone of obj.skeleton.bones) {
+                    if (bone.userData && !bone.userData.restPos) {
+                      bone.userData.restPos = bone.position.clone();
+                      bone.userData.restQuat = bone.quaternion.clone();
+                      bone.userData.restScale = bone.scale.clone();
+                    }
+                    addBoneHelper(studio, bone);
+                  }
+                }
+              } else if (obj.isMesh && obj.parent === loadedScene) {
+                studio.objects.push(obj);
+              }
+            });
+
+            if (gltf.animations && gltf.animations.length > 0) {
+              studio.importedClips = studio.importedClips || [];
+              studio.importedClips.push(...gltf.animations);
+            }
+
+            resolve(gltf);
+          } catch (innerErr) {
+            reject(innerErr);
+          }
+        },
+        (error) => reject(error)
+      );
+    };
+    reader.onerror = () => reject(new Error('Datei konnte nicht gelesen werden'));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+export function downloadBlob(data, filename, mimeType = 'application/octet-stream') {
+  const blob = new Blob([data], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 100);
+                        }
