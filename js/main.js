@@ -11,12 +11,10 @@ function boot() {
     studio = new Studio($('viewport'));
     recorder = new AnimationRecorder(studio);
 
-    // Selection → UI refresh
     studio.onSelectionChange = () => {
       refreshObjectList();
       buildInspector();
       if (studio.selected && studio.selected.isBone) {
-        // Auto-switch to rotate mode for bones
         document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
         document.querySelector('.seg-btn[data-mode="rotate"]').classList.add('active');
       }
@@ -25,7 +23,6 @@ function boot() {
     bindUI();
     refreshObjectList();
 
-    // Welcome on first visit
     if (!localStorage.getItem('titan-studio-welcomed')) {
       $('welcome').classList.remove('hidden');
     }
@@ -38,14 +35,12 @@ function boot() {
 }
 
 function bindUI() {
-  // Primitives
   document.querySelectorAll('.prim-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       studio.addPrimitive(btn.dataset.prim);
     });
   });
 
-  // Transform mode
   document.querySelectorAll('.seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
@@ -54,7 +49,11 @@ function bindUI() {
     });
   });
 
-  // Rig
+  // Kamera auf Gittermitte zurücksetzen
+  $('btn-center').addEventListener('click', () => {
+    studio.resetCamera();
+  });
+
   $('btn-rig').addEventListener('click', () => {
     const obj = studio.selected;
     if (!obj) { alert('Erst ein Mesh auswählen.'); return; }
@@ -66,14 +65,12 @@ function bindUI() {
     studio.rigSelected(count);
   });
 
-  // Delete
   $('btn-delete').addEventListener('click', () => {
     if (!studio.selected) { alert('Nichts ausgewählt.'); return; }
     if (!confirm('Objekt löschen?')) return;
     studio.deleteSelected();
   });
 
-  // Tabs
   document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
       document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -83,7 +80,6 @@ function bindUI() {
     });
   });
 
-  // Export
   $('btn-export').addEventListener('click', async () => {
     const useGLB = confirm('OK = GLB (binär)\nAbbrechen = GLTF (Text)');
     try {
@@ -103,7 +99,6 @@ function bindUI() {
     }
   });
 
-  // Import
   $('btn-import').addEventListener('click', () => $('file-input').click());
   $('file-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];
@@ -119,9 +114,8 @@ function bindUI() {
     e.target.value = '';
   });
 
-  // Animation
   $('anim-key').addEventListener('click', () => {
-    const n = recorder.recordKeyframe();
+    recorder.recordKeyframe();
     refreshAnimInfo();
   });
   $('anim-play').addEventListener('click', () => {
@@ -136,7 +130,6 @@ function bindUI() {
     refreshAnimInfo();
   });
 
-  // Welcome
   $('welcome-close').addEventListener('click', () => {
     $('welcome').classList.add('hidden');
     localStorage.setItem('titan-studio-welcomed', '1');
@@ -185,7 +178,6 @@ function buildInspector() {
   }
   body.innerHTML = '';
 
-  // Name
   addField(body, 'Name', () => {
     const inp = document.createElement('input');
     inp.type = 'text';
@@ -201,7 +193,6 @@ function buildInspector() {
   addTriplet(body, 'Rotation', obj.rotation);
   addTriplet(body, 'Scale', obj.scale);
 
-  // Material
   if (obj.material && obj.material.color) {
     addField(body, 'Farbe', () => {
       const inp = document.createElement('input');
