@@ -63,13 +63,19 @@ html, body {
 
 /* Viewport */
 #viewport-wrap { flex: 1; position: relative; min-height: 0; overflow: hidden; }
-#viewport { position: absolute; inset: 0; }
-#viewport canvas { display: block; touch-action: none; }
+#viewport { position: absolute; inset: 0; overflow: hidden; }
+#viewport canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
+}
 #hint {
   position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
   padding: 4px 12px; background: rgba(0,0,0,0.55); color: #aaa;
   font-size: 11px; border-radius: 12px; pointer-events: none;
   white-space: nowrap; max-width: 95%; overflow: hidden; text-overflow: ellipsis;
+  z-index: 2;
 }
 
 /* Tabs */
@@ -86,7 +92,7 @@ html, body {
 
 /* Panels */
 #panels {
-  height: 150px; background: #14141b; flex-shrink: 0;
+  height: 140px; background: #14141b; flex-shrink: 0;
   border-top: 1px solid #2a2a36; position: relative; overflow: hidden;
 }
 .panel {
@@ -152,8 +158,49 @@ html, body {
 .welcome-box ol { padding-left: 20px; line-height: 1.7; font-size: 13px; margin-bottom: 16px; }
 .welcome-box li { margin-bottom: 4px; }
 
-/* Responsive */
-@media (max-width: 640px) {
+/* Portrait schmal */
+@media (max-width: 640px) and (orientation: portrait) {
   #panels { height: 130px; }
   .brand { font-size: 12px; }
 }
+
+/* Querformat (Landscape): Viewport links, Seitenleiste rechts */
+@media (orientation: landscape) and (max-height: 600px) {
+  #app {
+    display: grid;
+    grid-template-columns: 1fr 210px;
+    grid-template-rows: 34px 34px 34px auto 1fr;
+  }
+  #topbar {
+    grid-column: 1 / 3; grid-row: 1;
+    height: 34px; padding: 0 8px;
+  }
+  #primitive-bar {
+    grid-column: 1 / 3; grid-row: 2;
+    height: 34px; padding: 3px 8px; align-items: center;
+  }
+  #transform-bar {
+    grid-column: 1 / 3; grid-row: 3;
+    height: 34px; padding: 0 8px;
+  }
+  #viewport-wrap {
+    grid-column: 1; grid-row: 4 / 6;
+  }
+  #tabs {
+    grid-column: 2; grid-row: 4;
+    height: 30px;
+    border-top: 1px solid #2a2a36;
+    border-left: 1px solid #2a2a36;
+  }
+  #panels {
+    grid-column: 2; grid-row: 5;
+    height: auto; min-height: 0;
+    border-top: none;
+    border-left: 1px solid #2a2a36;
+  }
+  .brand { font-size: 11px; }
+  .btn { min-height: 26px; padding: 4px 8px; font-size: 11px; }
+  .prim-btn { min-height: 26px; padding: 4px 10px; font-size: 11px; }
+  .seg-btn { min-height: 26px; padding: 4px 10px; font-size: 11px; }
+  #hint { bottom: 4px; font-size: 10px; padding: 2px 8px; }
+  }
